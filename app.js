@@ -109,7 +109,7 @@ function readings() {
 
 // ---------- Diagramme: vier Felder, eine Zeitachse ----------
 const PANELS = [
-  { key: 'price', name: 'Bitcoin-Kurs', kind: 'line', h: 150, fmt: usd, tick: v => nf(0).format(v / 1000) + 'k' },
+  { key: 'price', name: 'Bitcoin-Kurs', kind: 'line', h: 150, fmt: usd, tick: v => nf(0, { maximumFractionDigits: 1 }).format(v / 1000) + 'k' },
   { key: 'funding', name: 'Funding Rate, Tagesmittel je 8 h', kind: 'bar', h: 120, fmt: v => pct(v), tick: v => nf(3).format(v * 100) + ' %' },
   { key: 'etf', name: 'ETF-Zu- und Abflüsse', kind: 'bar', h: 130, fmt: mio, tick: v => nf(0).format(v / 1e6) + ' M' },
   { key: 'fng', name: 'Fear & Greed Index', kind: 'line', h: 120, fmt: v => String(v), tick: v => String(v), dom: [0, 100], ticks: [0, LIMITS.fearLow, LIMITS.fearHigh, 100], refs: [LIMITS.fearLow, LIMITS.fearHigh] },
