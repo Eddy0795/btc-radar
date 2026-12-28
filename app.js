@@ -1,0 +1,244 @@
+// Schwellen fuer die Texte oben. Hier anpassen, wenn du anders einordnen willst.
+const LIMITS = {
+  fundingHot: 0.0003,   // 0,03 % je 8 h: Longs zahlen auffaellig viel
+  fundingFlat: 0.00005, // +/- 0,005 %: praktisch ausgeglichen
+  fearLow: 25, fearHigh: 75,
+};
+const NAMES = { binance: 'Binance', bybit: 'Bybit', okx: 'OKX', bitget: 'Bitget', deribit: 'Deribit', hyperliquid: 'Hyperliquid' };
+const DAY = 864e5, H = 36e5;
+
+const $ = s => document.querySelector(s);
+const nf = (d, o = {}) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d, ...o });
+const sign = { signDisplay: 'exceptZero' };
+const usd = v => nf(0).format(v) + ' $';
+const pct = (v, d = 4) => nf(d, sign).format(v * 100) + ' %';
+const mio = v => Math.abs(v) >= 1e9 ? nf(2, sign).format(v / 1e9) + ' Mrd. $' : nf(0, sign).format(v / 1e6) + ' Mio. $';
+const dkey = ms => new Date(ms).toISOString().slice(0, 10);
+const dfmt = (k, o = { day: 'numeric', month: 'short' }) => new Date(k + 'T12:00:00Z').toLocaleDateString('de-DE', { ...o, timeZone: 'UTC' });
+const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const svg = (tag, attrs = {}, text) => {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+let data, live = { funding: {}, price: null, fng: null }, range = 90, cursor = null, S = {};
+try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
+
+// ---------- Live-Werte direkt aus dem Browser ----------
+// Binance und Bybit sperren US-Server (also auch GitHub Actions), daher nur hier.
+async function j(url, body) {
+  const o = { signal: AbortSignal.timeout(9000), cache: 'no-store' };
+  if (body) Object.assign(o, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(url, o);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+const LIVE = {
+  binance: async () => (await j('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT')).lastFundingRate,
+  bybit: async () => { const t = (await j('https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT')).result.list[0]; return t.fundingRate * 8 / (Number(t.fundingIntervalHour) || 8); },
+  okx: async () => { const c = (await j('https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP')).data[0]; return c.fundingRate * 8 / ((c.nextFundingTime - c.fundingTime) / H || 8); },
+  bitget: async () => { const c = (await j('https://api.bitget.com/api/v2/mix/market/current-fund-rate?symbol=BTCUSDT&productType=usdt-futures')).data[0]; return c.fundingRate * 8 / (Number(c.fundingRateInterval) || 8); },
+  deribit: async () => (await j('https://www.deribit.com/api/v2/public/ticker?instrument_name=BTC-PERPETUAL')).result.funding_8h,
+  hyperliquid: async () => { const [m, c] = await j('https://api.hyperliquid.xyz/info', { type: 'metaAndAssetCtxs' }); return c[m.universe.findIndex(a => a.name === 'BTC')].funding * 8; },
+};
+async function refreshLive() {
+  const jobs = Object.entries(LIVE).map(async ([k, fn]) => {
+    const r = Number(await fn());
+    if (Number.isFinite(r)) live.funding[k] = { rate: r, at: Date.now() };
+  });
+  jobs.push((async () => {
+    const t = Object.values((await j('https://api.kraken.com/0/public/Ticker?pair=XBTUSD')).result)[0];
+    if (Number(t.c[0]) > 0) live.price = Number(t.c[0]);
+  })(), (async () => {
+    const f = (await j('https://api.alternative.me/fng/?limit=1')).data[0];
+    live.fng = [dkey(f.timestamp * 1000), Number(f.value)];
+  })());
+  await Promise.allSettled(jobs);
+  render();
+}
+
+// ---------- Aufbereitung ----------
+function prepare() {
+  const price = new Map(data.price), fng = new Map(data.fng), etf = new Map(data.etf.days), funding = new Map();
+  if (live.price) price.set(dkey(Date.now()), live.price);
+  if (live.fng) fng.set(...live.fng);
+  const per = new Map();
+  for (const rows of Object.values(data.funding)) for (const [d, v] of rows) per.set(d, [...(per.get(d) || []), v]);
+  for (const [d, a] of per) funding.set(d, mean(a));
+  const last = [...price.keys(), ...fng.keys(), ...funding.keys()].sort().at(-1) || dkey(Date.now());
+  const end = Date.parse(last);
+  const days = Array.from({ length: range }, (_, i) => dkey(end - (range - 1 - i) * DAY));
+  const now = { ...data.fundingNow };
+  for (const k in live.funding) now[k] = { ...live.funding[k], live: true };
+  // Gespeicherte Raten, die aelter als ein Tag sind, zaehlen nicht mehr als aktuell.
+  for (const k in now) if (Date.now() - now[k].at > DAY) delete now[k];
+  return { price, fng, etf, funding, days, now };
+}
+
+function readings() {
+  const rates = Object.values(S.now).map(x => x.rate), out = [];
+  if (rates.length) {
+    const r = mean(rates), { fundingHot: hot, fundingFlat: flat } = LIMITS;
+    const t = r >= hot ? 'Longs zahlen auffällig viel. Der Markt ist einseitig long gehebelt.'
+      : r > flat ? 'Longs zahlen an Shorts, in üblichem Rahmen.'
+      : r >= -flat ? 'Nahezu ausgeglichen, keine Seite zahlt nennenswert.'
+      : r > -hot ? 'Shorts zahlen an Longs. Die Mehrheit ist eher short positioniert.'
+      : 'Shorts zahlen auffällig viel. Der Markt ist einseitig short gehebelt.';
+    out.push(['Funding Rate', pct(r), `${t} Mittel aus ${rates.length} ${rates.length === 1 ? 'Börse' : 'Börsen'}, je 8 h.`]);
+  } else out.push(['Funding Rate', '–', 'Keine aktuellen Werte.']);
+
+  const e = [...S.etf].sort();
+  if (e.length) {
+    const [d, v] = e.at(-1), five = e.slice(-5).reduce((s, x) => s + x[1], 0);
+    let n = 0; while (n < e.length && Math.sign(e.at(-1 - n)[1]) === Math.sign(v)) n++;
+    const run = n > 1 && v ? ` ${n} Handelstage in Folge ${v > 0 ? 'Zuflüsse' : 'Abflüsse'}.` : '';
+    out.push(['ETF-Flows', mio(v), `${dfmt(d)}, alle US-Spot-ETFs. Letzte ${Math.min(5, e.length)} Handelstage: ${mio(five)}.${run}`]);
+  } else out.push(['ETF-Flows', '–', 'Noch nicht eingerichtet. Wie es geht, steht unten im ETF-Feld.']);
+
+  const f = [...S.fng].sort();
+  if (f.length) {
+    const [d, v] = f.at(-1), week = S.fng.get(dkey(Date.parse(d) - 7 * DAY));
+    const z = v < LIMITS.fearLow ? 'Extreme Angst' : v < 47 ? 'Angst' : v <= 54 ? 'Neutral' : v <= LIMITS.fearHigh ? 'Gier' : 'Extreme Gier';
+    out.push(['Fear & Greed', String(v), `${z}.${week === undefined ? '' : ` Vor einer Woche: ${week}.`}`]);
+  } else out.push(['Fear & Greed', '–', 'Keine Daten.']);
+  $('#readings').replaceChildren(...out.map(([a, b, c]) => el('div', {}, el('dt', { textContent: a }), el('dd', { className: 'v', textContent: b }), el('dd', { className: 't', textContent: c }))));
+}
+
+// ---------- Diagramme: vier Felder, eine Zeitachse ----------
+const PANELS = [
+  { key: 'price', name: 'Bitcoin-Kurs', kind: 'line', h: 150, fmt: usd, tick: v => nf(0).format(v / 1000) + 'k' },
+  { key: 'funding', name: 'Funding Rate, Tagesmittel je 8 h', kind: 'bar', h: 120, fmt: v => pct(v), tick: v => nf(3).format(v * 100) + ' %' },
+  { key: 'etf', name: 'ETF-Zu- und Abflüsse', kind: 'bar', h: 130, fmt: mio, tick: v => nf(0).format(v / 1e6) + ' M' },
+  { key: 'fng', name: 'Fear & Greed Index', kind: 'line', h: 120, fmt: v => String(v), tick: v => String(v), dom: [0, 100], ticks: [0, LIMITS.fearLow, LIMITS.fearHigh, 100], refs: [LIMITS.fearLow, LIMITS.fearHigh] },
+];
+function niceTicks(lo, hi, n = 4) {
+  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const t = []; for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i++) t.push(i * step || 0);
+  return t;
+}
+function charts() {
+  const root = $('#charts'), W = root.clientWidth, R = 54, n = S.days.length, slot = (W - R) / n;
+  const x = i => slot * (i + .5);
+  root.replaceChildren(...PANELS.map((p, pi) => {
+    const m = S[p.key], pts = S.days.map((d, i) => [i, m.get(d)]).filter(q => q[1] !== undefined);
+    const outp = el('output'), fig = el('figure', {}, el('figcaption', {}, el('span', { textContent: p.name }), outp));
+    p.out = outp; p.cross = null;
+    if (!pts.length) {
+      const noKey = p.key === 'etf' && data.status.etf?.error === 'kein API-Key';
+      fig.append(el('p', { className: 'empty', textContent: noKey
+        ? 'Für ETF-Flows fehlt noch ein API-Key. Leg ihn in GitHub unter Settings → Secrets and variables → Actions als SOSOVALUE_API_KEY oder COINGLASS_API_KEY an und starte danach den Workflow „Daten aktualisieren“.'
+        : 'Für diesen Zeitraum sind keine Daten vorhanden.' }));
+      return fig;
+    }
+    const lastPanel = pi === PANELS.length - 1, top = 8, h = p.h, H2 = h + top + (lastPanel ? 24 : 6);
+    const vals = pts.map(q => q[1]);
+    let [lo, hi] = p.dom || [Math.min(...vals), Math.max(...vals)];
+    if (!p.dom) {
+      if (p.kind === 'bar') { lo = Math.min(0, lo); hi = Math.max(0, hi); }
+      const pad = (hi - lo || Math.abs(hi) || 1) * .06; if (p.kind !== 'bar' || lo < 0) lo -= pad; if (p.kind !== 'bar' || hi > 0) hi += pad;
+    }
+    const y = v => top + h - (v - lo) / (hi - lo) * h;
+    const s = svg('svg', { viewBox: `0 0 ${W} ${H2}`, height: H2, tabindex: 0, role: 'img', 'aria-label': `${p.name}, ${range} Tage. Zuletzt ${p.fmt(vals.at(-1))}. Pfeiltasten wählen einen Tag.` });
+    for (const t of p.ticks || niceTicks(lo, hi)) {
+      s.append(svg('line', { x1: 0, x2: W - R, y1: y(t), y2: y(t), class: p.refs?.includes(t) ? 'ref' : 'grid' }),
+        svg('text', { x: W, y: y(t) + 4, 'text-anchor': 'end' }, p.tick(t)));
+    }
+    if (p.kind === 'line') {
+      let d = ''; pts.forEach(([i, v], k) => { d += `${k ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; });
+      const [li, lv] = pts.at(-1);
+      s.append(svg('path', { d, class: 'l' }), svg('circle', { cx: x(li), cy: y(lv), r: 4.5, class: 'dot' }));
+    } else {
+      const w = Math.min(24, slot > 4 ? slot - 2 : slot * .75);
+      for (const [i, v] of pts) s.append(svg('rect', { x: x(i) - w / 2, width: w, y: Math.min(y(0), y(v)), height: Math.max(1, Math.abs(y(v) - y(0))), rx: Math.min(2, w / 3), class: v >= 0 ? 'pos' : 'neg' }));
+    }
+    if (lastPanel) for (const f of [0, .5, 1]) {
+      const i = Math.round(f * (n - 1));
+      s.append(svg('text', { x: f === 0 ? 0 : f === 1 ? W - R : x(i), y: H2 - 4, 'text-anchor': ['start', 'middle', 'end'][f * 2] }, dfmt(S.days[i])));
+    }
+    p.cross = svg('line', { y1: top, y2: top + h, class: 'cross', visibility: 'hidden' });
+    s.append(p.cross);
+    const pick = e => { const b = s.getBoundingClientRect(); setCursor(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - b.left) / slot)))); };
+    s.addEventListener('pointerdown', pick);
+    s.addEventListener('pointermove', pick);
+    s.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') setCursor(null); });
+    s.addEventListener('keydown', e => {
+      const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (k) { e.preventDefault(); setCursor(Math.max(0, Math.min(n - 1, (cursor ?? n - 1) + k))); }
+      if (e.key === 'Escape') setCursor(null);
+    });
+    fig.append(s); p.x = x;
+    return fig;
+  }));
+  setCursor(cursor);
+}
+function setCursor(i) {
+  cursor = i;
+  $('#cursor').textContent = i === null ? 'Tag antippen' : dfmt(S.days[i], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  for (const p of PANELS) {
+    const m = S[p.key];
+    if (i === null) {
+      const d = S.days.findLast(k => m.has(k));
+      p.out.textContent = d ? p.fmt(m.get(d)) : '';
+      p.cross?.setAttribute('visibility', 'hidden');
+    } else {
+      const v = m.get(S.days[i]);
+      p.out.textContent = v === undefined ? 'kein Wert' : p.fmt(v);
+      if (p.cross) { p.cross.setAttribute('x1', p.x(i)); p.cross.setAttribute('x2', p.x(i)); p.cross.setAttribute('visibility', 'visible'); }
+    }
+  }
+}
+
+// ---------- Tabellen ----------
+const row = cells => el('tr', {}, ...cells.map(c => el('td', { textContent: c })));
+function tables() {
+  $('#exchanges tbody').replaceChildren(...Object.keys(NAMES).map(k => {
+    const f = S.now[k];
+    if (!f) return row([NAMES[k], '–', '–', 'fehlt']);
+    return row([NAMES[k], pct(f.rate), pct(f.rate * 3 * 365, 1), f.live ? 'live' : new Date(f.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })]);
+  }));
+  $('#table tbody').replaceChildren(...[...S.days].reverse().map(d => {
+    const g = (m, f) => m.has(d) ? f(m.get(d)) : '–';
+    return row([dfmt(d, { day: '2-digit', month: '2-digit', year: '2-digit' }), g(S.price, v => nf(0).format(v)), g(S.funding, v => pct(v)), g(S.etf, v => nf(0, sign).format(v / 1e6)), g(S.fng, String)]);
+  }));
+}
+$('#csv').onclick = () => {
+  const lines = ['datum;btc_usd;funding_8h;etf_netto_usd;fear_greed', ...S.days.map(d => [d, ...['price', 'funding', 'etf', 'fng'].map(k => String(S[k].get(d) ?? '').replace('.', ','))].join(';'))];
+  const a = el('a', { href: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })), download: 'btc-radar.csv' });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+function header() {
+  const p = [...S.price].sort(), cur = p.at(-1), prev = p.at(-2);
+  $('#price').textContent = cur ? usd(cur[1]) : '–';
+  $('#priceChg').textContent = cur && prev ? `${pct(cur[1] / prev[1] - 1, 2)} seit Tagesbeginn (UTC)` : '';
+  const at = Date.parse(data.updated), st = $('#stand'), old = !at || Date.now() - at > 12 * H;
+  st.classList.toggle('warn', old);
+  st.textContent = !at ? 'Noch keine Daten abgerufen' : `${old ? 'Veraltet, Stand' : 'Stand'} ${new Date(at).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+  const link = (t, u) => el('a', { textContent: t, href: u, rel: 'noopener' });
+  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
+}
+function render() {
+  if (!data) return;
+  S = prepare(); header(); readings(); charts(); tables();
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.days === range));
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  range = +b.dataset.days; cursor = null;
+  try { localStorage.range = range; } catch {}
+  render();
+});
+let width = 0;
+new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== width) { width = w; if (data) charts(); } }).observe($('#charts'));
+
+async function load() {
+  try { data = await j('data/market.json'); }
+  catch { if (!data) { $('#stand').textContent = 'Daten konnten nicht geladen werden'; $('#stand').classList.add('warn'); return; } }
+  render(); await refreshLive();
+}
+load();
+setInterval(() => { if (!document.hidden) load(); }, 5 * 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
