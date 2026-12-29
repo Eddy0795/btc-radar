@@ -22,7 +22,7 @@ Ohne ETF-Schlüssel funktioniert alles andere trotzdem. Schlüssel nie in den Co
 | Fear & Greed | Alternative.me (Quellenangabe Pflicht) | nein |
 | ETF-Flows | SoSoValue oder CoinGlass | ja |
 
-Alle Funding-Raten sind auf 8 Stunden umgerechnet. Der Verlauf ist das einfache Mittel der Börsen mit Verlaufsdaten. Er wächst mit jedem Lauf in `data/market.json`.
+Alle Funding-Raten sind auf 8 Stunden umgerechnet. Das 4-Stunden-Diagramm behält diese Einheit: OKX und Bitget zahlen alle 8 Stunden, ihre Rate füllt deshalb zwei Felder, Deribit und Hyperliquid liefern Stundenwerte. Der Verlauf ist das einfache Mittel der Börsen mit Verlaufsdaten. Er wächst mit jedem Lauf in `data/market.json`.
 
 `data/market.json` ist bei einem öffentlichen Repo für alle lesbar. Prüfe vorher, ob dein ETF-Datentarif das erlaubt.
 

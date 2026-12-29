@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyFunding, withIntervals, merge, parseCoinglass, parseSoso, H } from '../scripts/lib.mjs';
+import { dailyFunding, fourHourly, withIntervals, merge, parseCoinglass, parseSoso, H } from '../scripts/lib.mjs';
 const T = Date.UTC(2026, 11, 27);
 
 test('stuendliche und 8h-Raten werden vergleichbar', () => {
   assert.deepEqual(dailyFunding([[T, '0.0000125', 1], [T + H, '0.0000125', 1]]), [['2026-12-27', 0.0001]]);
   assert.deepEqual(dailyFunding([[T, '0.0001', 8]]), [['2026-12-27', 0.0001]]);
+});
+test('4h-Raster: 8h-Zahlung fuellt zwei Felder, laufende Rate den Rest', () => {
+  assert.deepEqual(fourHourly([[T + 8 * H, '0.0001', 8]], 0.0002, T + 13 * H), [[T, 0.0001], [T + 4 * H, 0.0001], [T + 8 * H, 0.0002], [T + 12 * H, 0.0002]]);
+});
+test('4h-Raster: Stundenraten werden je Feld gemittelt', () => {
+  const rows = [1, 2, 3, 4, 5].map(i => [T + i * H + 57, i < 5 ? '0.00001' : '0.00003', 1]);
+  assert.deepEqual(fourHourly(rows, null, T + 5 * H), [[T, 0.00008], [T + 4 * H, 0.00024]]);
 });
 test('Intervall wird aus Zeitstempeln erkannt', () => {
   assert.deepEqual(withIntervals([[T + 8 * H, 'b'], [T, 'a'], [T + 12 * H, 'c']]).map(r => r[2]), [8, 8, 4]);

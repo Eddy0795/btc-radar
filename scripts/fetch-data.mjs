@@ -1,7 +1,7 @@
 // Laeuft in GitHub Actions: holt alle Quellen und schreibt data/market.json.
 // Faellt eine Quelle aus, bleiben ihre zuletzt gespeicherten Werte erhalten.
 import { readFile, writeFile } from 'node:fs/promises';
-import { H, day, num, dailyFunding, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
+import { H, day, num, dailyFunding, fourHourly, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
 
 const FILE = new URL('../data/market.json', import.meta.url);
 const now = Date.now(), DAYS = 90;
@@ -12,7 +12,7 @@ const old = await readFile(FILE, 'utf8').then(JSON.parse, e => {
 const out = {
   updated: new Date(now).toISOString(),
   price: old.price || [], fng: old.fng || [],
-  funding: { ...old.funding }, fundingNow: { ...old.fundingNow },
+  funding: { ...old.funding }, fundingNow: { ...old.fundingNow }, funding4h: { ...old.funding4h },
   etf: old.etf || { provider: null, days: [] }, status: { ...old.status },
 };
 
@@ -34,10 +34,11 @@ async function source(name, fn) {
     console.log(`FEHLER  ${name}: ${e.message}`);
   }
 }
-function setFunding(ex, rows, current) {
+function setFunding(ex, rows, current, rows4h = rows) {
   const d = dailyFunding(rows);
   if (!d.length) throw new Error('keine Funding-Daten');
   out.funding[ex] = merge(out.funding[ex], d, { keepFirst: true });
+  out.funding4h[ex] = fourHourly(rows4h, current, now);
   if (num(current) !== null) out.fundingNow[ex] = { rate: num(current), at: now };
 }
 
@@ -82,13 +83,14 @@ await source('bitget', async () => {
 });
 
 await source('deribit', async () => {
-  const b = 'https://www.deribit.com/api/v2/public/', rows = [];
+  const b = 'https://www.deribit.com/api/v2/public/', rows = [], hourly = [];
   for (let end = now; end > now - DAYS * 24 * H; end -= 30 * 24 * H) {
     const j = await get(`${b}get_funding_rate_history?instrument_name=BTC-PERPETUAL&start_timestamp=${end - 30 * 24 * H}&end_timestamp=${end}`);
     rows.push(...j.result.map(r => [r.timestamp, r.interest_8h, 8]));
+    hourly.push(...j.result.map(r => [r.timestamp, r.interest_1h, 1]));
   }
   const c = (await get(`${b}ticker?instrument_name=BTC-PERPETUAL`)).result;
-  setFunding('deribit', rows, c.funding_8h);
+  setFunding('deribit', rows, c.funding_8h, hourly);
 });
 
 await source('hyperliquid', async () => {

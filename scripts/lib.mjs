@@ -22,6 +22,25 @@ export function dailyFunding(rows) {
   return [...m].map(([d, [s, n]]) => [d, +(s / n).toPrecision(6)]).sort(byDate);
 }
 
+// Dieselben rows im 4h-Raster (UTC): eine Zahlung zum Zeitpunkt t gilt fuer die
+// h Stunden davor, eine 8h-Rate fuellt also zwei Felder. `current` ist die
+// laufende, noch nicht gezahlte Rate und fuellt die Felder seit der letzten Zahlung.
+export function fourHourly(rows, current, now, days = 30) {
+  const S = 4 * H, m = new Map();
+  for (const [t0, r, h] of rows) {
+    const v = num(r), t = Math.round(t0 / H) * H;
+    if (v === null || !h) continue;
+    for (let b = Math.floor((t - h * H) / S) * S; b < t; b += S) {
+      const e = m.get(b) || [0, 0];
+      e[0] += v * 8 / h; e[1]++;
+      m.set(b, e);
+    }
+  }
+  const out = [...m].map(([b, [s, n]]) => [b, +(s / n).toPrecision(5)]).sort((a, b) => a[0] - b[0]);
+  if (out.length && num(current) !== null) for (let b = out.at(-1)[0] + S; b <= now; b += S) out.push([b, +num(current).toPrecision(5)]);
+  return out.filter(x => x[0] > now - days * 24 * H);
+}
+
 // OKX/Bitget koennen den Zahlungsabstand aendern: aus den Zeitstempeln ableiten.
 export function withIntervals(rows) {
   const s = [...rows].sort((a, b) => a[0] - b[0]);

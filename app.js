@@ -5,7 +5,10 @@ const LIMITS = {
   fearLow: 25, fearHigh: 75,
 };
 const NAMES = { binance: 'Binance', bybit: 'Bybit', okx: 'OKX', bitget: 'Bitget', deribit: 'Deribit', hyperliquid: 'Hyperliquid' };
-const DAY = 864e5, H = 36e5;
+const DAY = 864e5, H = 36e5, H4 = 4 * H;
+// Zonen des Fear & Greed Index: ab diesem Wert gilt der Name
+const ZONES = [[0, 'Extreme Angst'], [LIMITS.fearLow, 'Angst'], [47, 'Neutral'], [55, 'Gier'], [LIMITS.fearHigh + 1, 'Extreme Gier']];
+const zone = v => ZONES.findLastIndex(z => v >= z[0]);
 
 const $ = s => document.querySelector(s);
 const nf = (d, o = {}) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d, ...o });
@@ -98,13 +101,67 @@ function readings() {
     out.push(['ETF-Flows', mio(v), `${dfmt(d)}, alle US-Spot-ETFs. Letzte ${Math.min(5, e.length)} Handelstage: ${mio(five)}.${run}`]);
   } else out.push(['ETF-Flows', '–', 'Noch nicht eingerichtet. Wie es geht, steht unten im ETF-Feld.']);
 
-  const f = [...S.fng].sort();
-  if (f.length) {
-    const [d, v] = f.at(-1), week = S.fng.get(dkey(Date.parse(d) - 7 * DAY));
-    const z = v < LIMITS.fearLow ? 'Extreme Angst' : v < 47 ? 'Angst' : v <= 54 ? 'Neutral' : v <= LIMITS.fearHigh ? 'Gier' : 'Extreme Gier';
-    out.push(['Fear & Greed', String(v), `${z}.${week === undefined ? '' : ` Vor einer Woche: ${week}.`}`]);
-  } else out.push(['Fear & Greed', '–', 'Keine Daten.']);
   $('#readings').replaceChildren(...out.map(([a, b, c]) => el('div', {}, el('dt', { textContent: a }), el('dd', { className: 'v', textContent: b }), el('dd', { className: 't', textContent: c }))));
+}
+
+// ---------- Fear & Greed als Tacho ----------
+function gauge() {
+  const f = [...S.fng].sort(), root = $('#gauge');
+  if (!f.length) return root.replaceChildren(el('p', { className: 'empty', textContent: 'Keine Daten.' }));
+  const [d, v] = f.at(-1), z = zone(v), cx = 170, cy = 164, r = 130;
+  const pt = (val, rad) => { const a = Math.PI * (1 - val / 100); return [cx + rad * Math.cos(a), cy - rad * Math.sin(a)].map(n => n.toFixed(1)); };
+  const s = svg('svg', { viewBox: '0 0 340 196', role: 'img', 'aria-label': `Fear & Greed Index: ${v} von 100, ${ZONES[z][1]}` });
+  ZONES.forEach(([from], i) => {
+    const to = ZONES[i + 1]?.[0] ?? 100, a = pt(from + (i ? .5 : 0), r), b = pt(to - (i < 4 ? .5 : 0), r);
+    s.append(svg('path', { d: `M${a}A${r} ${r} 0 0 1 ${b}`, class: `arc z${i}${i === z ? '' : ' off'}` }));
+  });
+  const [x1, y1] = pt(v, r - 34), [x2, y2] = pt(v, r + 14);
+  s.append(svg('line', { x1, y1, x2, y2, class: 'needle' }),
+    svg('text', { x: cx, y: 142, 'text-anchor': 'middle', class: 'num' }, v), svg('text', { x: cx, y: 168, 'text-anchor': 'middle', class: 'zone' }, ZONES[z][1]),
+    svg('text', { x: cx - r, y: 184, 'text-anchor': 'middle' }, '0 Angst'), svg('text', { x: cx + r, y: 184, 'text-anchor': 'middle' }, '100 Gier'));
+  const past = [['Gestern', 1], ['Vor 1 Woche', 7], ['Vor 1 Monat', 30]].map(([t, n]) => [t, S.fng.get(dkey(Date.parse(d) - n * DAY))]).filter(p => p[1] !== undefined);
+  root.replaceChildren(s, el('ul', {}, ...past.map(([t, p]) => el('li', {}, t, el('b', {}, el('i', { className: `z${zone(p)}` }), String(p)), ZONES[zone(p)][1]))));
+}
+
+// ---------- Funding im 4h-Raster ----------
+let sel4 = null;
+function funding4() {
+  const root = $('#f4'), W = root.clientWidth, R = 54, n = 42, m = new Map();
+  for (const rows of Object.values(data.funding4h || {})) for (const [b, v] of rows) m.set(b, [...(m.get(b) || []), v]);
+  const cur = Math.floor(Date.now() / H4) * H4, rates = Object.values(S.now).map(x => x.rate);
+  if (rates.length) m.set(cur, rates);
+  const pts = Array.from({ length: n }, (_, i) => cur - (n - 1 - i) * H4).map((b, i) => [i, b, m.has(b) ? mean(m.get(b)) : null]);
+  const vals = pts.filter(p => p[2] !== null).map(p => p[2]);
+  if (!vals.length) { $('#f4out').textContent = ''; return root.replaceChildren(el('p', { className: 'empty', textContent: 'Noch keine 4-Stunden-Werte.' })); }
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals); const pad = (hi - lo || 1e-5) * .06;
+  if (lo < 0) lo -= pad; if (hi > 0) hi += pad;
+  const h = 170, top = 8, slot = (W - R) / n, w = Math.max(2, slot - 2), y = v => top + h - (v - lo) / (hi - lo || 1) * h;
+  const s = svg('svg', { viewBox: `0 0 ${W} ${h + 32}`, height: h + 32, tabindex: 0, role: 'img', 'aria-label': 'Funding Rate der letzten 7 Tage in 4-Stunden-Schritten. Pfeiltasten wählen einen Zeitraum.' });
+  for (const t of niceTicks(lo, hi)) s.append(svg('line', { x1: 0, x2: W - R, y1: y(t), y2: y(t), class: 'grid' }), svg('text', { x: W, y: y(t) + 4, 'text-anchor': 'end' }, nf(3).format(t * 100) + ' %'));
+  const mark = svg('rect', { y: top, width: slot, height: h, class: 'mark' }); s.append(mark);
+  let seen = '';
+  for (const [i, b, v] of pts) {
+    if (v !== null) s.append(svg('rect', { x: i * slot + (slot - w) / 2, width: w, y: Math.min(y(0), y(v)), height: Math.max(1, Math.abs(y(v) - y(0))), rx: Math.min(2, w / 3), class: v >= 0 ? 'pos' : 'neg' }));
+    const k = new Date(b).toLocaleDateString('de-DE', { weekday: 'short' });
+    if (seen && k !== seen && i < n - 3) s.append(svg('line', { x1: i * slot, x2: i * slot, y1: top + h, y2: top + h + 5, class: 'grid' }), svg('text', { x: i * slot + 3, y: h + 26 }, k));
+    seen = k;
+  }
+  const show = i => {
+    sel4 = i;
+    const [, b, v] = pts[i ?? n - 1], hr = t => new Date(t).getHours();
+    const day = new Date(b).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+    $('#f4out').replaceChildren(el('span', { textContent: `${day}, ${hr(b)}–${hr(b + H4)} Uhr${b === cur ? ' (läuft)' : ''}` }), el('b', { textContent: v === null ? 'kein Wert' : pct(v) }));
+    mark.setAttribute('x', (i ?? 0) * slot); mark.setAttribute('visibility', i === null ? 'hidden' : 'visible');
+  };
+  const pick = e => show(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - s.getBoundingClientRect().left) / slot))));
+  s.addEventListener('pointerdown', pick); s.addEventListener('pointermove', pick);
+  s.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') show(null); });
+  s.addEventListener('keydown', e => {
+    const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (k) { e.preventDefault(); show(Math.max(0, Math.min(n - 1, (sel4 ?? n - 1) + k))); }
+    if (e.key === 'Escape') show(null);
+  });
+  root.replaceChildren(s); show(sel4);
 }
 
 // ---------- Diagramme: vier Felder, eine Zeitachse ----------
@@ -143,6 +200,7 @@ function charts() {
     }
     const y = v => top + h - (v - lo) / (hi - lo) * h;
     const s = svg('svg', { viewBox: `0 0 ${W} ${H2}`, height: H2, tabindex: 0, role: 'img', 'aria-label': `${p.name}, ${range} Tage. Zuletzt ${p.fmt(vals.at(-1))}. Pfeiltasten wählen einen Tag.` });
+    if (p.key === 'fng') ZONES.forEach(([from], i) => { const to = ZONES[i + 1]?.[0] ?? 100; s.append(svg('rect', { x: 0, width: W - R, y: y(to), height: y(from) - y(to), class: `band z${i}` })); });
     for (const t of p.ticks || niceTicks(lo, hi)) {
       s.append(svg('line', { x1: 0, x2: W - R, y1: y(t), y2: y(t), class: p.refs?.includes(t) ? 'ref' : 'grid' }),
         svg('text', { x: W, y: y(t) + 4, 'text-anchor': 'end' }, p.tick(t)));
@@ -223,7 +281,7 @@ function header() {
 }
 function render() {
   if (!data) return;
-  S = prepare(); header(); readings(); charts(); tables();
+  S = prepare(); header(); readings(); gauge(); funding4(); charts(); tables();
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.days === range));
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
@@ -232,7 +290,7 @@ document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
   render();
 });
 let width = 0;
-new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== width) { width = w; if (data) charts(); } }).observe($('#charts'));
+new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== width) { width = w; if (data) { funding4(); charts(); } } }).observe($('#charts'));
 
 async function load() {
   try { data = await j('data/market.json'); }

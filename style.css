@@ -28,6 +28,20 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;border
 .seg button{font-size:15px;white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 :focus-visible{outline:2px solid var(--pos);outline-offset:2px}
+h2.hist{margin-bottom:0}h2.hist+.bar{margin-top:0}
+#gauge svg{max-width:340px;margin:6px auto 0;touch-action:auto}
+#gauge .num{font-size:52px;font-weight:700;fill:var(--ink)}
+#gauge .zone{font-size:17px;font-weight:600;fill:var(--ink)}
+#gauge .needle{stroke:var(--ink);stroke-width:4;stroke-linecap:round}
+#gauge .off{opacity:.38}
+#gauge ul{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#gauge li{color:var(--mut);font-size:14px;line-height:1.35}
+#gauge li b{display:flex;align-items:center;gap:7px;color:var(--ink);font-size:20px}
+#gauge li i{width:10px;height:10px;border-radius:50%}
+.z0{--z:#dc3c3d}.z1{--z:#f18a59}.z2{--z:#fbb315}.z3{--z:light-dark(#8cc63f,#86bd3e)}.z4{--z:#0aac23}
+.arc{fill:none;stroke:var(--z);stroke-width:20}.band{fill:var(--z);opacity:.13}i[class^=z]{background:var(--z)}
+#f4out{display:flex;justify-content:space-between;gap:12px;margin:8px 0 2px;font-size:15px}
+#f4out b{white-space:nowrap}
 figure{margin:0 0 14px}
 figcaption{display:flex;justify-content:space-between;gap:12px;font-size:15px}
 figcaption span{font-weight:600}
@@ -50,3 +64,4 @@ summary{cursor:pointer;font-weight:600;padding:10px 0}
 .scroll{overflow-x:auto;max-height:420px}
 footer{margin-top:28px;display:grid;gap:6px}
 a{color:inherit}
+.mark{fill:var(--soft)}
