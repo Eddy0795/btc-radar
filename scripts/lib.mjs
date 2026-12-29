@@ -41,6 +41,16 @@ export function fourHourly(rows, current, now, days = 30) {
   return out.filter(x => x[0] > now - days * 24 * H);
 }
 
+// Hyperliquid liefert die laufenden Raten von Binance und Bybit mit.
+export function venueRates(j) {
+  const v = new Map((Array.isArray(j) ? j : []).find(x => x[0] === 'BTC')?.[1] || []), out = {};
+  for (const [k, name] of [['binance', 'BinPerp'], ['bybit', 'BybitPerp']]) {
+    const d = v.get(name), r = num(d?.fundingRate);
+    if (r !== null) out[k] = r * 8 / (Number(d.fundingIntervalHours) || 8);
+  }
+  return out;
+}
+
 // OKX/Bitget koennen den Zahlungsabstand aendern: aus den Zeitstempeln ableiten.
 export function withIntervals(rows) {
   const s = [...rows].sort((a, b) => a[0] - b[0]);

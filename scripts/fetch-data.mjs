@@ -1,7 +1,7 @@
 // Laeuft in GitHub Actions: holt alle Quellen und schreibt data/market.json.
 // Faellt eine Quelle aus, bleiben ihre zuletzt gespeicherten Werte erhalten.
 import { readFile, writeFile } from 'node:fs/promises';
-import { H, day, num, dailyFunding, fourHourly, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
+import { H, day, num, dailyFunding, fourHourly, venueRates, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
 
 const FILE = new URL('../data/market.json', import.meta.url);
 const now = Date.now(), DAYS = 90;
@@ -105,6 +105,19 @@ await source('hyperliquid', async () => {
   }
   const [meta, ctx] = await post(u, { type: 'metaAndAssetCtxs' });
   setFunding('hyperliquid', rows, ctx[meta.universe.findIndex(a => a.name === 'BTC')].funding * 8);
+});
+
+// Fuer Binance und Bybit gibt es so nur den laufenden Wert. Der 4h-Verlauf
+// waechst deshalb ab jetzt mit jedem Lauf um ein Feld.
+await source('binanceBybit', async () => {
+  const r = venueRates(await post('https://api.hyperliquid.xyz/info', { type: 'predictedFundings' }));
+  if (!Object.keys(r).length) throw new Error('keine Raten fuer Binance/Bybit');
+  const b = Math.floor(now / (4 * H)) * 4 * H;
+  for (const k in r) {
+    out.fundingNow[k] = { rate: r[k], at: now };
+    out.funding4h[k] = [...(out.funding4h[k] || []).filter(x => x[0] !== b && x[0] > now - 30 * 24 * H), [b, r[k]]];
+    console.log(`        ${k}: ${r[k]}`);
+  }
 });
 
 const { COINGLASS_API_KEY: CG, SOSOVALUE_API_KEY: SO } = process.env;

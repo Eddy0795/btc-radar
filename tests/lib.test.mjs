@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyFunding, fourHourly, withIntervals, merge, parseCoinglass, parseSoso, H } from '../scripts/lib.mjs';
+import { dailyFunding, fourHourly, venueRates, withIntervals, merge, parseCoinglass, parseSoso, H } from '../scripts/lib.mjs';
 const T = Date.UTC(2026, 11, 27);
 
 test('stuendliche und 8h-Raten werden vergleichbar', () => {
@@ -13,6 +13,12 @@ test('4h-Raster: 8h-Zahlung fuellt zwei Felder, laufende Rate den Rest', () => {
 test('4h-Raster: Stundenraten werden je Feld gemittelt', () => {
   const rows = [1, 2, 3, 4, 5].map(i => [T + i * H + 57, i < 5 ? '0.00001' : '0.00003', 1]);
   assert.deepEqual(fourHourly(rows, null, T + 5 * H), [[T, 0.00008], [T + 4 * H, 0.00024]]);
+});
+test('Binance/Bybit aus Hyperliquid: normiert, fehlende Boerse entfaellt', () => {
+  const j = [['ETH', []], ['BTC', [['BinPerp', { fundingRate: '0.0001' }], ['HlPerp', { fundingRate: '1' }], ['BybitPerp', { fundingRate: '0.0001', fundingIntervalHours: 4 }]]]];
+  assert.deepEqual(venueRates(j), { binance: 0.0001, bybit: 0.0002 });
+  assert.deepEqual(venueRates([['BTC', [['BinPerp', null]]]]), {});
+  assert.deepEqual(venueRates(null), {});
 });
 test('Intervall wird aus Zeitstempeln erkannt', () => {
   assert.deepEqual(withIntervals([[T + 8 * H, 'b'], [T, 'a'], [T + 12 * H, 'c']]).map(r => r[2]), [8, 8, 4]);

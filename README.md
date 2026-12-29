@@ -18,7 +18,7 @@ Ohne ETF-Schlüssel funktioniert alles andere trotzdem. Schlüssel nie in den Co
 |---|---|---|
 | Kurs | Kraken | nein |
 | Funding, Verlauf und aktuell | OKX, Bitget, Deribit, Hyperliquid | nein |
-| Funding, nur aktuell im Browser | Binance, Bybit (sperren US-Server und damit GitHub Actions) | nein |
+| Funding, aktuell | Binance, Bybit: im Browser direkt, sonst über Hyperliquid (`predictedFundings`), da beide US-Server und damit GitHub Actions sperren | nein |
 | Fear & Greed | Alternative.me (Quellenangabe Pflicht) | nein |
 | ETF-Flows | SoSoValue oder CoinGlass | ja |
 

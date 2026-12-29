@@ -31,7 +31,7 @@ let data, live = { funding: {}, price: null, fng: null }, range = 90, cursor = n
 try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
 
 // ---------- Live-Werte direkt aus dem Browser ----------
-// Binance und Bybit sperren US-Server (also auch GitHub Actions), daher nur hier.
+// Binance und Bybit sperren US-Server; direkt fragt sie daher nur dein Browser ab.
 async function j(url, body) {
   const o = { signal: AbortSignal.timeout(9000), cache: 'no-store' };
   if (body) Object.assign(o, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -60,6 +60,15 @@ async function refreshLive() {
     live.fng = [dkey(f.timestamp * 1000), Number(f.value)];
   })());
   await Promise.allSettled(jobs);
+  // Klappt der direkte Abruf nicht, kommen Binance und Bybit ueber Hyperliquid.
+  const old = ['binance', 'bybit'].filter(k => !(Date.now() - live.funding[k]?.at < 60e3));
+  if (old.length) try {
+    const v = new Map((await j('https://api.hyperliquid.xyz/info', { type: 'predictedFundings' })).find(x => x[0] === 'BTC')[1]);
+    for (const k of old) {
+      const d = v.get({ binance: 'BinPerp', bybit: 'BybitPerp' }[k]);
+      if (d && Number.isFinite(parseFloat(d.fundingRate))) live.funding[k] = { rate: d.fundingRate * 8 / (Number(d.fundingIntervalHours) || 8), at: Date.now(), via: true };
+    }
+  } catch {}
   render();
 }
 
@@ -256,7 +265,7 @@ function tables() {
   $('#exchanges tbody').replaceChildren(...Object.keys(NAMES).map(k => {
     const f = S.now[k];
     if (!f) return row([NAMES[k], '–', '–', 'fehlt']);
-    return row([NAMES[k], pct(f.rate), pct(f.rate * 3 * 365, 1), f.live ? 'live' : new Date(f.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })]);
+    return row([NAMES[k], pct(f.rate), pct(f.rate * 3 * 365, 1), f.live ? (f.via ? 'live*' : 'live') : new Date(f.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })]);
   }));
   $('#table tbody').replaceChildren(...[...S.days].reverse().map(d => {
     const g = (m, f) => m.has(d) ? f(m.get(d)) : '–';
