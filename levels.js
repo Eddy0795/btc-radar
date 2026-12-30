@@ -1,18 +1,19 @@
 // Kursmarken: grosse Orders aus Spot-Orderbuechern und geschaetzte
 // Liquidationszonen. Von App und GitHub-Lauf gemeinsam benutzt.
 export const LV = {
-  step: 0.005,   // Orders und Zonen in 0,5-%-Schritten zusammenfassen
+  step: 0.005,   // Liquidationszonen in 0,5-%-Schritten zusammenfassen
+  wall: 0.002,   // Orders in 0,2-%-Schritten
+  near: 0.004,   // naeher am Kurs liegen normale Marktmacher-Orders
   range: 0.12,   // nur Marken bis 12 % vom Kurs
   top: 3,        // Marken je Seite und Art
   mmr: 0.005,    // Erhaltungsmarge
   lev: [[10, .35], [25, .35], [50, .2], [100, .1]], // ANNAHME: Verteilung der Hebel
 };
-const first = o => Object.values(o)[0];
+// Nur Boersen mit vollstaendigem Orderbuch. Kraken und OKX liefern nur Orders
+// nah am Kurs und wuerden diese Marken kuenstlich gross machen.
 export const BOOKS = {
   Coinbase: ['https://api.exchange.coinbase.com/products/BTC-USD/book?level=2', j => j],
-  Kraken: ['https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=500', j => first(j.result)],
   Bitstamp: ['https://www.bitstamp.net/api/v2/order_book/btcusd/', j => j],
-  OKX: ['https://www.okx.com/api/v5/market/books-full?instId=BTC-USDT&sz=5000', j => j.data[0]],
 };
 // Staerkste Felder, ohne direkte Nachbarn eines schon gewaehlten
 function strongest(m, n) {
@@ -23,7 +24,7 @@ function strongest(m, n) {
   }
   return out;
 }
-const field = (p, price) => Math.floor(Math.log(p / price) / LV.step);
+const field = (p, price, step) => Math.floor(Math.log(p / price) / step);
 function add(m, k, p, usd) {
   const e = m.get(k) || { usd: 0, pv: 0 };
   e.usd += usd; e.pv += p * usd; m.set(k, e);
@@ -36,8 +37,8 @@ export function walls(books, price) {
     const m = new Map();
     for (const b of books) for (const r of b[key]) {
       const p = +r[0], q = +r[1];
-      if (!(p > 0 && q > 0) || Math.abs(p / price - 1) > LV.range || (side === 'ask' ? p < price : p > price)) continue;
-      add(m, field(p, price), p, p * q);
+      if (!(p > 0 && q > 0) || Math.abs(p / price - 1) > LV.range || Math.abs(p / price - 1) < LV.near || (side === 'ask' ? p < price : p > price)) continue;
+      add(m, field(p, price, LV.wall), p, p * q);
     }
     res.push(...strongest(m, LV.top).map(level('order', side)));
   }
@@ -67,7 +68,7 @@ export function liquidations(oi, rows, price) {
   const res = [];
   for (const side of ['short', 'long']) {
     const m = new Map();
-    for (const p of pos) if (p.side === side && Math.abs(p.liq / price - 1) <= LV.range && (side === 'short' ? p.liq > price : p.liq < price)) add(m, field(p.liq, price), p.liq, p.q * p.liq);
+    for (const p of pos) if (p.side === side && Math.abs(p.liq / price - 1) <= LV.range && (side === 'short' ? p.liq > price : p.liq < price)) add(m, field(p.liq, price, LV.step), p.liq, p.q * p.liq);
     res.push(...strongest(m, LV.top).map(level('liq', side)));
   }
   return res;
@@ -88,5 +89,6 @@ export async function loadLevels(get, log = () => {}) {
   const rows = Object.entries(k.result).find(([x]) => x !== 'last')[1].map(r => [r[0] * 1000, +r[1], +r[2], +r[3], +r[4]]), price = rows.at(-1)[4];
   // laufende Stunde weglassen: ihr Open Interest gehoert zum Stundenbeginn
   const liq = liquidations(oi.data.filter(x => +x[0] + H <= now), rows, price).filter(l => rows.at(-1)[2] < l.price || rows.at(-1)[3] > l.price);
+  if (!books.length) throw new Error('kein Orderbuch erreichbar');
   return { at: now, price, books: names.sort(), list: [...walls(books, price), ...liq] };
 }

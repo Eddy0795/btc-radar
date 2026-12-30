@@ -33,6 +33,10 @@ Vier Zeitebenen (15 min, 1 h, 4 h, 1 Tag). Fünf Signale bestimmen die Farbe: Ku
 
 `scripts/backtest.mjs` prüft die fünf technischen Signale an Bitstamp-Kursen mit 0,06 % Kosten je Ein- und Ausstieg. Nicht enthalten: Umfeld-Bremse, Stop, Funding-Zahlungen, Hebel. Regeln stehen in `signals.js`.
 
+## Kursmarken
+
+`levels.js` sucht je Seite die drei größten Order-Häufungen (Coinbase und Bitstamp, volle Orderbücher) und schätzt drei Liquidationszonen: Wächst das Open Interest von OKX in einer Stunde, entstehen dort angenommene Long- und Short-Positionen mit 10- bis 100-fachem Hebel. Die Hebelverteilung ist eine Annahme.
+
 ## Anpassen
 
 Die Schwellen für die Einordnungstexte stehen oben in `app.js` unter `LIMITS`.

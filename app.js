@@ -1,4 +1,5 @@
 import { FRAMES, RULES, VOTES, latest, fromKraken, context, braked, derivs, DERIV_URLS } from './signals.js';
+import { loadLevels, LV } from './levels.js';
 
 // Schwellen fuer die Texte oben. Hier anpassen, wenn du anders einordnen willst.
 const LIMITS = {
@@ -30,7 +31,7 @@ const svg = (tag, attrs = {}, text) => {
   return e;
 };
 
-let back = null, data, live = { funding: {}, price: null, fng: null, market: null, der: null, signals: {} }, range = 90, cursor = null, S = {};
+let back = null, data, live = { funding: {}, price: null, fng: null, market: null, der: null, levels: null, signals: {} }, range = 90, cursor = null, S = {};
 try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
 
 // ---------- Live-Werte direkt aus dem Browser ----------
@@ -106,6 +107,34 @@ async function refreshSignals() {
   } finally { ampBusy = false; }
 }
 const signal = f => [live.signals[f.id], data.signals?.[f.id]].filter(Boolean).sort((a, b) => b.at - a.at)[0];
+
+// ---------- Kursmarken ----------
+let lvTry = 0;
+async function refreshLevels() {
+  if (Date.now() - lvTry < 14 * 60e3) return; // das Coinbase-Orderbuch ist gross
+  lvTry = Date.now();
+  try { live.levels = await loadLevels(j); levels(); } catch {}
+}
+function levels() {
+  const L = [live.levels, data.levels].filter(Boolean).sort((a, b) => b.at - a.at)[0], cur = [...S.price].sort().at(-1)?.[1];
+  if (!L || !cur || Date.now() - L.at > 6 * H) {
+    $('#levels').replaceChildren(); $('#lvInfo').textContent = '';
+    return $('#lvNote').textContent = 'Keine aktuellen Kursmarken.';
+  }
+  // Marken, die der Kurs seit der Abfrage passiert hat, gelten nicht mehr
+  const ok = L.list.filter(l => (l.side === 'ask' || l.side === 'short' ? l.price > cur : l.price < cur));
+  const max = t => Math.max(...ok.filter(l => l.type === t).map(l => l.usd)), mx = { order: max('order'), liq: max('liq') };
+  const txt = l => l.type === 'order' ? `${l.side === 'ask' ? 'Verkaufsorders' : 'Kauforders'} ${nf(1).format(l.usd / 1e6)} Mio. $`
+    : `${l.side === 'short' ? 'Short' : 'Long'}-Liquidationen, ${['schwach', 'mittel', 'stark'][Math.min(2, Math.floor(l.usd / mx.liq * 3))]} (geschätzt)`;
+  const li = l => {
+    const i = el('i'); i.style.width = `${l.usd / mx[l.type] * 100}%`;
+    return el('li', { className: `${l.type} ${l.side}` }, el('b', { textContent: usd(l.price) }), el('span', { textContent: txt(l) }), el('span', { className: 'd', textContent: pct(l.price / cur - 1, 1) }), el('span', { className: 'bw', ariaHidden: 'true' }, i));
+  };
+  const s = [...ok].sort((a, b) => b.price - a.price), up = s.filter(l => l.price > cur), dn = s.filter(l => l.price <= cur);
+  $('#levels').replaceChildren(...up.map(li), el('li', { className: 'now' }, el('b', { textContent: usd(cur) }), el('span', { textContent: 'Kurs jetzt' }), el('span', { className: 'd' })), ...dn.map(li));
+  $('#lvNote').textContent = `Größte Orders und Liquidationszonen bis ${nf(0).format(LV.range * 100)} % vom Kurs. Stand ${new Date(L.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.`;
+  $('#lvInfo').textContent = `Orders: Spot-Orderbücher von ${L.books.join(' und ')}. Sie können jederzeit gelöscht werden. Liquidationen: Schätzung aus dem Open Interest von OKX der letzten 30 Tage und angenommenen Hebeln von 10- bis 100-fach. Echte Liquidationspreise veröffentlicht keine Börse.`;
+}
 
 // ---------- Handelsampel ----------
 const DIR = { 1: 'Long', 0: 'neutral', '-1': 'Short' };
@@ -383,11 +412,11 @@ function header() {
   st.classList.toggle('warn', old);
   st.textContent = !at ? 'Noch keine Daten abgerufen' : `${old ? 'Veraltet, Stand' : 'Stand'} ${new Date(at).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
   const link = (t, u) => el('a', { textContent: t, href: u, rel: 'noopener' });
-  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', mk ? ` Spot-Volumen und Umlaufmenge: ${mk.src}.` : '', ' Kerzen: Kraken. Open Interest, Long/Short-Verhältnis und Kaufdruck: OKX.', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
+  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', mk ? ` Spot-Volumen und Umlaufmenge: ${mk.src}.` : '', ' Kerzen: Kraken. Open Interest, Long/Short-Verhältnis und Kaufdruck: OKX. Orderbücher: Coinbase, Bitstamp.', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
 }
 function render() {
   if (!data) return;
-  S = prepare(); header(); ampel(); readings(); gauge(); funding4(); charts(); tables();
+  S = prepare(); header(); ampel(); levels(); readings(); gauge(); funding4(); charts(); tables();
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.days === range));
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
@@ -402,7 +431,7 @@ async function load() {
   try { data = await j('data/market.json'); }
   catch { if (!data) { $('#stand').textContent = 'Daten konnten nicht geladen werden'; $('#stand').classList.add('warn'); return; } }
   back ??= await j('data/backtest.json').catch(() => null);
-  render(); refreshSignals(); await refreshLive();
+  render(); refreshSignals(); refreshLevels(); await refreshLive();
 }
 load();
 setInterval(() => { if (!document.hidden) load(); }, 5 * 60e3);
