@@ -1,5 +1,5 @@
-import { FRAMES, RULES, VOTES, latest, fromKraken, context, braked, derivs, DERIV_URLS } from './signals.js';
-import { loadLevels, LV } from './levels.js';
+import { FRAMES, RULES, VOTES, latest, fromKraken, context, braked } from './signals.js';
+import { loadWalls, LV } from './levels.js';
 
 // Schwellen fuer die Texte oben. Hier anpassen, wenn du anders einordnen willst.
 const LIMITS = {
@@ -31,7 +31,7 @@ const svg = (tag, attrs = {}, text) => {
   return e;
 };
 
-let back = null, data, live = { funding: {}, price: null, fng: null, market: null, der: null, levels: null, signals: {} }, range = 90, cursor = null, S = {};
+let back = null, data, live = { funding: {}, price: null, fng: null, market: null, walls: null, signals: {} }, range = 90, cursor = null, S = {};
 try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
 
 // ---------- Live-Werte direkt aus dem Browser ----------
@@ -73,7 +73,6 @@ async function refreshLive() {
     }
     if (m.volume > 0 && m.supply > 0) live.market = { ...m, at: Date.now() };
   })());
-  jobs.push((async () => { live.der = { ...derivs(...await Promise.all(DERIV_URLS.map(u => j(u)))), at: Date.now() }; })());
   await Promise.allSettled(jobs);
   // Klappt der direkte Abruf nicht, kommen Binance und Bybit ueber Hyperliquid.
   const old = ['binance', 'bybit'].filter(k => !(Date.now() - live.funding[k]?.at < 60e3));
@@ -111,22 +110,25 @@ const signal = f => [live.signals[f.id], data.signals?.[f.id]].filter(Boolean).s
 // ---------- Kursmarken ----------
 let lvTry = 0, lvErr = '';
 async function refreshLevels() {
-  if (Date.now() - lvTry < 14 * 60e3) return; // das Coinbase-Orderbuch ist gross
+  const cur = [...S.price].sort().at(-1)?.[1];
+  if (!cur || Date.now() - lvTry < 14 * 60e3) return; // das Coinbase-Orderbuch ist gross
   lvTry = Date.now();
   try {
-    const fails = [], l = await loadLevels(j, m => { if (!m.includes('Stufen')) fails.push(m.trim()); });
+    const w = await loadWalls(j, cur);
     // Mit nur einem Orderbuch ist der gespeicherte Stand aussagekraeftiger
-    if (fails.length) throw new Error(fails.join(', '));
-    live.levels = l; lvErr = '';
+    if (w.fails.length) throw new Error(w.fails.join(', '));
+    live.walls = w; lvErr = '';
   } catch (e) { lvErr = e.message; }
   levels();
 }
 function levels() {
-  const L = [live.levels, data.levels].filter(Boolean).sort((a, b) => b.at - a.at)[0], cur = [...S.price].sort().at(-1)?.[1];
-  if (!L || !cur || Date.now() - L.at > 6 * H) {
+  const cur = [...S.price].sort().at(-1)?.[1], fresh = x => x && Date.now() - x.at < 6 * H;
+  const W = [live.walls, data.walls].filter(fresh).sort((a, b) => b.at - a.at)[0], Q = fresh(data.liq) ? data.liq : null;
+  if (!cur || !(W || Q)) {
     $('#levels').replaceChildren(); $('#lvInfo').textContent = '';
     return $('#lvNote').textContent = 'Keine aktuellen Kursmarken.';
   }
+  const L = { list: [...(W?.list || []), ...(Q?.list || [])] }, uhr = x => new Date(x.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
   // Marken, die der Kurs seit der Abfrage passiert hat, gelten nicht mehr
   const ok = L.list.filter(l => (l.side === 'ask' || l.side === 'short' ? l.price > cur : l.price < cur));
   const max = t => Math.max(...ok.filter(l => l.type === t).map(l => l.usd)), mx = { order: max('order'), liq: max('liq') };
@@ -138,8 +140,8 @@ function levels() {
   };
   const s = [...ok].sort((a, b) => b.price - a.price), up = s.filter(l => l.price > cur), dn = s.filter(l => l.price <= cur);
   $('#levels').replaceChildren(...up.map(li), el('li', { className: 'now' }, el('b', { textContent: usd(cur) }), el('span', { textContent: 'Kurs jetzt' }), el('span', { className: 'd' })), ...dn.map(li));
-  $('#lvNote').textContent = `Größte Orders und Liquidationszonen bis ${nf(0).format(LV.range * 100)} % vom Kurs. Stand ${new Date(L.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.`;
-  $('#lvInfo').textContent = `Orders: Spot-Orderbücher von ${L.books.join(' und ')}. Sie können jederzeit gelöscht werden. Liquidationen: Schätzung aus dem Open Interest von OKX der letzten 30 Tage und angenommenen Hebeln von 10- bis 100-fach. Echte Liquidationspreise veröffentlicht keine Börse.${lvErr ? ` Live-Abruf nicht möglich (${lvErr}), gezeigt wird der gespeicherte Stand.` : ''}`;
+  $('#lvNote').textContent = `Größte Orders und Liquidationszonen bis ${nf(0).format(LV.range * 100)} % vom Kurs. ${[W && `Orders von ${uhr(W)}`, Q && `Liquidationen von ${uhr(Q)}`].filter(Boolean).join(', ')}.`;
+  $('#lvInfo').textContent = `Orders: Spot-Orderbücher von ${W ? W.books.join(' und ') : '–'}. Sie können jederzeit gelöscht werden. Liquidationen: Schätzung aus dem Open Interest von OKX der letzten 30 Tage und angenommenen Hebeln von 10- bis 100-fach. Echte Liquidationspreise veröffentlicht keine Börse.${lvErr ? ` Live-Abruf der Orders nicht möglich (${lvErr}), gezeigt wird der gespeicherte Stand.` : ''}`;
 }
 
 // ---------- Handelsampel ----------
@@ -147,7 +149,7 @@ const DIR = { 1: 'Long', 0: 'neutral', '-1': 'Short' };
 function ampel() {
   const rates = Object.values(S.now).map(x => x.rate), e = [...S.etf].sort().slice(-5), g = [...S.fng].sort().at(-1);
   const ctx = context({ funding: rates.length ? mean(rates) : null, etf5: e.length === 5 ? e.reduce((s, x) => s + x[1], 0) : null, fng: g?.[1],
-    der: [live.der, data.der].find(d => d && Date.now() - d.at < 6 * H), chg24: signal(FRAMES[1])?.chg24 });
+    der: [data.der].find(d => d && Date.now() - d.at < 6 * H), chg24: signal(FRAMES[1])?.chg24 });
   const st = FRAMES.map(f => {
     const s = signal(f);
     if (!s || Date.now() > s.at + 2 * f.min * 60e3) return { f, s: null };

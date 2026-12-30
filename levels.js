@@ -74,21 +74,26 @@ export function liquidations(oi, rows, price) {
   return res;
 }
 
-export async function loadLevels(get, log = () => {}) {
-  const now = Date.now(), H = 36e5, names = [], books = [];
-  const [k, oi] = await Promise.all([get('https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=60'), get('https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy=BTC&period=1H'),
-    ...Object.entries(BOOKS).map(async ([n, [u, f]]) => {
-      try {
-        const b = f(await get(u));
-        if (!(b?.bids?.length && b?.asks?.length)) throw new Error('leeres Orderbuch');
-        books.push(b); names.push(n);
-        log(`        ${n}: ${b.bids.length}/${b.asks.length} Stufen, ${(JSON.stringify(b).length / 1e6).toFixed(2)} MB, bis ${b.bids.at(-1)[0]} / ${b.asks.at(-1)[0]}`);
-      } catch (e) { log(`        ${n}: ${e.message}`); }
-    })]);
+export async function loadWalls(get, price, log = () => {}) {
+  const names = [], books = [], fails = [];
+  await Promise.all(Object.entries(BOOKS).map(async ([n, [u, f]]) => {
+    try {
+      const b = f(await get(u));
+      if (!(b?.bids?.length && b?.asks?.length)) throw new Error('leeres Orderbuch');
+      books.push(b); names.push(n); log(`        ${n}: ${b.bids.length}/${b.asks.length} Stufen`);
+    } catch (e) { fails.push(`${n}: ${e.message}`); }
+  }));
+  if (!books.length) throw new Error(fails.join(', '));
+  return { at: Date.now(), books: names.sort(), fails, list: walls(books, price) };
+}
+// Nur fuer GitHub: OKX gibt diese Statistik nicht an Browser heraus.
+export async function loadLiq(get) {
+  const now = Date.now(), H = 36e5;
+  const k = await get('https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=60');
   if (k.error?.length) throw new Error(k.error[0]);
-  const rows = Object.entries(k.result).find(([x]) => x !== 'last')[1].map(r => [r[0] * 1000, +r[1], +r[2], +r[3], +r[4]]), price = rows.at(-1)[4];
-  // laufende Stunde weglassen: ihr Open Interest gehoert zum Stundenbeginn
-  const liq = liquidations(oi.data.filter(x => +x[0] + H <= now), rows, price).filter(l => rows.at(-1)[2] < l.price || rows.at(-1)[3] > l.price);
-  if (!books.length) throw new Error('kein Orderbuch erreichbar');
-  return { at: now, price, books: names.sort(), list: [...walls(books, price), ...liq] };
+  const oi = await get('https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy=BTC&period=1H');
+  const rows = Object.entries(k.result).find(([x]) => x !== 'last')[1].map(r => [r[0] * 1000, +r[1], +r[2], +r[3], +r[4]]), last = rows.at(-1);
+  // laufende Stunde weglassen; Zonen, die sie schon erreicht hat, ebenfalls
+  const list = liquidations(oi.data.filter(x => +x[0] + H <= now), rows, last[4]).filter(l => (l.side === 'short' ? l.price > last[2] : l.price < last[3]));
+  return { at: now, price: last[4], list };
 }
