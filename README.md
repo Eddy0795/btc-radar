@@ -29,9 +29,9 @@ Alle Funding-Raten sind auf 8 Stunden umgerechnet. Das 4-Stunden-Diagramm behäl
 
 ## Handelsampel
 
-Vier Zeitebenen (15 min, 1 h, 4 h, 1 Tag). Je Ebene stimmen fünf Signale ab: Kurs zum 50er-Schnitt (EMA), 20er- zum 50er-Schnitt, MACD, RSI, Ausbruch aus 20 Kerzen. Ab drei Stimmen netto gibt es Long oder Short; das Signal bleibt, bis die Mehrheit weg ist. Funding, ETF-Flows (5 Tage) und Fear & Greed (jeweils Extreme) sind das Umfeld: Zwei Gegenstimmen setzen ein Signal auf Gelb.
+Vier Zeitebenen (15 min, 1 h, 4 h, 1 Tag). Je Ebene stimmen neun Signale ab: Kurs zum 50er- und 200er-Schnitt, 20er- zum 50er-Schnitt (EMA), MACD, RSI, Ausbruch aus 20 Kerzen, ADX, OBV, Bollinger-Bänder. Ab fünf Stimmen netto gibt es Long oder Short; das Signal bleibt, bis die Mehrheit weg ist. Sechs Umfeld-Werte (Funding, ETF-Flows, Fear & Greed, Open Interest, Long/Short-Verhältnis, Kaufdruck) können ein Signal auf Gelb setzen, wenn netto drei dagegen sprechen.
 
-`scripts/backtest.mjs` prüft die fünf technischen Signale an Bitstamp-Kursen mit 0,06 % Kosten je Ein- und Ausstieg. Nicht enthalten: Umfeld-Bremse, Stop, Funding-Zahlungen, Hebel. Regeln stehen in `signals.js`.
+`scripts/backtest.mjs` prüft die neun technischen Signale an Bitstamp-Kursen mit 0,06 % Kosten je Ein- und Ausstieg. Nicht enthalten: Umfeld-Bremse, Stop, Funding-Zahlungen, Hebel. Regeln stehen in `signals.js`.
 
 ## Anpassen
 

@@ -15,13 +15,13 @@ for (const f of FRAMES) {
   for (let start = Math.floor((now - YEARS[f.id] * 365.25 * 86400) / step) * step; start < now; start += 1000 * step) {
     const r = await fetch(`https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=${step}&limit=1000&start=${start}`, { signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(`Bitstamp HTTP ${r.status}`);
-    for (const k of (await r.json()).data.ohlc) m.set(+k.timestamp, [k.timestamp * 1000, +k.open, +k.high, +k.low, +k.close]);
+    for (const k of (await r.json()).data.ohlc) m.set(+k.timestamp, [k.timestamp * 1000, +k.open, +k.high, +k.low, +k.close, +k.volume]);
     await new Promise(z => setTimeout(z, 150));
   }
   const rows = [...m.values()].sort((a, b) => a[0] - b[0]).filter(r => r[4] > 0 && r[0] / 1000 + step <= now);
   const gaps = rows.filter((r, i) => i && r[0] - rows[i - 1][0] !== step * 1000).length;
   const full = backtest(rows), half = Math.floor(rows.length / 2);
-  out.frames[f.id] = { ...full, candles: rows.length, gaps, h1: backtest(rows.slice(0, half)).ret, h2: backtest(rows.slice(half)).ret, hold2: backtest(rows.slice(half)).hold, gross: backtest(rows, 0).ret };
+  out.frames[f.id] = { ...full, candles: rows.length, gaps, h1: backtest(rows.slice(0, half)).ret, h2: backtest(rows.slice(half)).ret, hold2: backtest(rows.slice(half)).hold, gross: backtest(rows, 0).ret, old5: backtest(rows, 0.0006, { use: 5, need: 3 }).ret, old5h2: backtest(rows.slice(half), 0.0006, { use: 5, need: 3 }).ret };
   console.log(f.id, JSON.stringify(out.frames[f.id]));
 }
 await writeFile(FILE, JSON.stringify(out));

@@ -2,7 +2,7 @@
 // Faellt eine Quelle aus, bleiben ihre zuletzt gespeicherten Werte erhalten.
 import { readFile, writeFile } from 'node:fs/promises';
 import { H, day, num, dailyFunding, fourHourly, venueRates, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
-import { FRAMES, latest, fromKraken } from '../signals.js';
+import { FRAMES, latest, fromKraken, derivs, DERIV_URLS } from '../signals.js';
 
 const FILE = new URL('../data/market.json', import.meta.url);
 const now = Date.now(), DAYS = 90;
@@ -14,7 +14,7 @@ const out = {
   updated: new Date(now).toISOString(),
   price: old.price || [], fng: old.fng || [],
   funding: { ...old.funding }, fundingNow: { ...old.fundingNow }, funding4h: { ...old.funding4h },
-  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null, signals: { ...old.signals },
+  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null, signals: { ...old.signals }, der: old.der || null,
 };
 
 async function get(url, opt = {}) {
@@ -58,6 +58,8 @@ await source('ampel', async () => {
     out.signals[f.id] = latest(fromKraken(Object.entries(j.result).find(([k]) => k !== 'last')[1], f.min, Date.now()), f.min);
   }
 });
+
+await source('derivate', async () => { out.der = { ...derivs(...await Promise.all(DERIV_URLS.map(u => get(u)))), at: now }; });
 
 // Spot-Volumen (24 h) und Umlaufmenge; die Marktkapitalisierung rechnet die App
 // als Umlaufmenge x Kurs, damit sie zum angezeigten Kurs passt.
