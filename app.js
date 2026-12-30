@@ -131,6 +131,8 @@ function ampel() {
       if (light === 1 && s.rsi > RULES.rsiHot) sub += '. Überkauft, der Einstieg wäre spät';
       if (light === -1 && s.rsi < RULES.rsiCold) sub += '. Überverkauft, der Einstieg wäre spät';
     }
+    const bt = back?.frames?.[f.id];
+    if (s && light && bt && (bt.ret < -.1 || (light < 0 ? bt.short : bt.long) < -.1)) sub += `. Vorsicht: ${bt.ret < -.1 ? 'Diese Ebene' : DIR[light] + ' auf dieser Ebene'} war im Rückblick verlustreich`;
     row.append(el('summary', {}, lamp, el('b', { className: 'tf', textContent: f.name }), el('span', { className: 'sig', textContent: !s ? '–' : { 1: 'LONG', 0: 'ABWARTEN', '-1': 'SHORT' }[light] }), el('span', { className: 'sub', textContent: sub })));
     if (s) {
       const li = (a, c) => el('li', {}, el('span', { textContent: a }), el('span', { textContent: c }));
@@ -154,7 +156,7 @@ function backInfo(f) {
   if (!b) return '';
   const p = v => nf(0, sign).format(v * 100) + ' %', y = Math.round((b.to - b.from) / (365.25 * DAY));
   const verdict = b.ret < -.1 ? 'Nach Kosten klar verlustreich, taugt allein nicht zum Handeln.' : b.ret < .1 ? 'Nach Kosten etwa null.' : b.ret > b.hold ? 'Nach Kosten besser als einfaches Halten.' : 'Im Plus, aber schlechter als einfaches Halten.';
-  return el('p', { className: 'bt', textContent: `Rückblick ${y} ${y === 1 ? 'Jahr' : 'Jahre'}: ${p(b.ret)} nach Kosten, einfaches Halten ${p(b.hold)}. ${verdict} ${b.trades} Trades, davon ${nf(0).format(b.wins / b.trades * 100)} % im Plus, größter Rückgang ${p(b.maxdd)}. In der jüngeren Hälfte ${p(b.h2)}, Halten ${p(b.hold2)}.` });
+  return el('p', { className: 'bt', textContent: `Rückblick ${y} ${y === 1 ? 'Jahr' : 'Jahre'}: ${p(b.ret)} nach Kosten, einfaches Halten ${p(b.hold)}. ${verdict} ${b.trades} Trades, davon ${nf(0).format(b.wins / b.trades * 100)} % im Plus, größter Rückgang ${p(b.maxdd)}. Vor Kosten brachten Long-Signale ${p(b.long)}, Short-Signale ${p(b.short)}. In der jüngeren Hälfte ${p(b.h2)}, Halten ${p(b.hold2)}.` });
 }
 
 // ---------- Aufbereitung ----------
