@@ -39,11 +39,11 @@ jobs:
           git diff --cached --quiet || (git commit -m "Daten aktualisiert" && git pull --rebase && git push)
       - name: Seite zusammenstellen
         run: |
-          mkdir _site && cp -r index.html app.js signals.js levels.js style.css manifest.webmanifest icon-*.png data _site/
+          mkdir _site && cp -r index.html app.js signals.js levels.js calendar.js style.css manifest.webmanifest icon-*.png data _site/
           # Versionskennung, damit Browser nach einem Update nicht das alte Skript behalten
-          v=$(cat app.js signals.js levels.js style.css | sha256sum | cut -c1-10)
+          v=$(cat app.js signals.js levels.js calendar.js style.css | sha256sum | cut -c1-10)
           sed -i "s/\"app\.js\"/\"app.js?v=$v\"/; s/\"style\.css\"/\"style.css?v=$v\"/" _site/index.html
-          sed -i "s/'\.\/signals\.js'/'.\/signals.js?v=$v'/; s/'\.\/levels\.js'/'.\/levels.js?v=$v'/" _site/app.js
+          sed -i "s/'\.\/signals\.js'/'.\/signals.js?v=$v'/; s/'\.\/levels\.js'/'.\/levels.js?v=$v'/; s/'\.\/calendar\.js'/'.\/calendar.js?v=$v'/" _site/app.js
           grep -q "levels.js?v=$v" _site/app.js
           grep -q "signals.js?v=$v" _site/app.js
           grep -q "app.js?v=$v" _site/index.html

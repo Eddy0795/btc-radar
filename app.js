@@ -1,5 +1,6 @@
 import { FRAMES, RULES, VOTES, latest, fromKraken, context, braked } from './signals.js';
 import { loadWalls, LV } from './levels.js';
+import { upcoming } from './calendar.js';
 
 // Schwellen fuer die Texte oben. Hier anpassen, wenn du anders einordnen willst.
 const LIMITS = {
@@ -31,7 +32,7 @@ const svg = (tag, attrs = {}, text) => {
   return e;
 };
 
-let back = null, data, live = { funding: {}, price: null, fng: null, market: null, walls: null, signals: {} }, range = 90, cursor = null, S = {};
+let back = null, cal = null, data, live = { funding: {}, price: null, fng: null, market: null, walls: null, signals: {} }, range = 90, cursor = null, S = {};
 try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
 
 // ---------- Live-Werte direkt aus dem Browser ----------
@@ -106,6 +107,27 @@ async function refreshSignals() {
   } finally { ampBusy = false; }
 }
 const signal = f => [live.signals[f.id], data.signals?.[f.id]].filter(Boolean).sort((a, b) => b.at - a.at)[0];
+
+// ---------- Wirtschaftskalender ----------
+function until(ms) {
+  if (ms <= 0) return 'gerade veröffentlicht';
+  const h = ms / H;
+  return h < 1 ? `in ${Math.max(1, Math.round(ms / 60e3))} Min.` : h < 48 ? `in ${Math.round(h)} Std.` : `in ${Math.round(h / 24)} Tagen`;
+}
+function calendar() {
+  const warn = $('#ampCal');
+  if (!cal) { warn.hidden = true; return $('#cal').replaceChildren(el('li', { textContent: 'Kalender nicht verfügbar.' })); }
+  const now = Date.now(), ev = upcoming(cal, data.ff, now), d = e => new Date(e.t);
+  const li = e => el('li', {},
+    el('span', { className: 'when' }, el('b', { textContent: d(e).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' }) }), d(e).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })),
+    el('span', { className: 'what', textContent: `${e.land}: ${e.name}` }),
+    el('span', { className: 'sub', textContent: `${until(e.t - now)}. ` + (e.forecast || e.previous ? `Erwartet ${e.forecast || '–'}, zuvor ${e.previous || '–'}.` : `${e.info}.`) + (e.moved ? ' Termin wurde verschoben.' : '') }));
+  $('#cal').replaceChildren(...(ev.length ? ev.slice(0, 5).map(li) : [el('li', { textContent: 'Keine Termine mehr hinterlegt.' })]));
+  $('#calAll').replaceChildren(...ev.slice(5).map(li)); $('#calMore').hidden = ev.length <= 5;
+  const n = ev.find(e => e.t - now < DAY);
+  warn.hidden = !n;
+  if (n) warn.textContent = `${n.land}: ${n.name} ${until(n.t - now)}. Rund um solche Termine kann der Kurs stark springen, die Ampel weiß davon nichts.`;
+}
 
 // ---------- Kursmarken ----------
 let lvTry = 0, lvErr = '';
@@ -420,11 +442,11 @@ function header() {
   st.classList.toggle('warn', old);
   st.textContent = !at ? 'Noch keine Daten abgerufen' : `${old ? 'Veraltet, Stand' : 'Stand'} ${new Date(at).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
   const link = (t, u) => el('a', { textContent: t, href: u, rel: 'noopener' });
-  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', mk ? ` Spot-Volumen und Umlaufmenge: ${mk.src}.` : '', ' Kerzen: Kraken. Open Interest, Long/Short-Verhältnis und Kaufdruck: OKX. Orderbücher: Coinbase, Bitstamp.', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
+  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', mk ? ` Spot-Volumen und Umlaufmenge: ${mk.src}.` : '', ' Kerzen: Kraken. Open Interest, Long/Short-Verhältnis und Kaufdruck: OKX. Orderbücher: Coinbase, Bitstamp. Termine: Fed, BLS, BEA, EZB, Eurostat. Prognosen: Forex Factory.', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
 }
 function render() {
   if (!data) return;
-  S = prepare(); header(); ampel(); levels(); readings(); gauge(); funding4(); charts(); tables();
+  S = prepare(); header(); ampel(); levels(); calendar(); readings(); gauge(); funding4(); charts(); tables();
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.days === range));
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
@@ -439,6 +461,7 @@ async function load() {
   try { data = await j('data/market.json'); }
   catch { if (!data) { $('#stand').textContent = 'Daten konnten nicht geladen werden'; $('#stand').classList.add('warn'); return; } }
   back ??= await j('data/backtest.json').catch(() => null);
+  cal ??= await j('data/calendar.json').catch(() => null);
   render();
   // nacheinander, damit Kraken und OKX nicht wegen zu vieler Abrufe ablehnen
   refreshSignals().then(() => new Promise(z => setTimeout(z, 1500))).then(refreshLevels); await refreshLive();

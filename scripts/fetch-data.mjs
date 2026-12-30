@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { H, day, num, dailyFunding, fourHourly, venueRates, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
 import { FRAMES, latest, fromKraken, derivs, DERIV_URLS } from '../signals.js';
 import { loadLiq, loadWalls } from '../levels.js';
+import { slimFF } from '../calendar.js';
 
 const FILE = new URL('../data/market.json', import.meta.url);
 const now = Date.now(), DAYS = 90;
@@ -15,7 +16,7 @@ const out = {
   updated: new Date(now).toISOString(),
   price: old.price || [], fng: old.fng || [],
   funding: { ...old.funding }, fundingNow: { ...old.fundingNow }, funding4h: { ...old.funding4h },
-  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null, signals: { ...old.signals }, der: old.der || null, liq: old.liq || null, walls: old.walls || null,
+  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null, signals: { ...old.signals }, der: old.der || null, ff: old.ff || [], liq: old.liq || null, walls: old.walls || null,
 };
 
 async function get(url, opt = {}) {
@@ -49,6 +50,12 @@ await source('price', async () => {
   if (j.error?.length) throw new Error(j.error[0]);
   const rows = Object.entries(j.result).find(([k]) => k !== 'last')[1];
   out.price = merge(out.price, rows.map(r => [day(r[0] * 1000), num(r[4])]));
+});
+
+await source('kalender', async () => {
+  const f = await get('https://nfs.faireconomy.media/ff_calendar_thisweek.json', { headers: { 'user-agent': 'btc-radar' } });
+  if (!Array.isArray(f)) throw new Error('unerwartete Antwort');
+  out.ff = slimFF(f);
 });
 
 await source('ampel', async () => {

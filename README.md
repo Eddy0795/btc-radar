@@ -37,6 +37,10 @@ Vier Zeitebenen (15 min, 1 h, 4 h, 1 Tag). Fünf Signale bestimmen die Farbe: Ku
 
 `levels.js` sucht je Seite die drei größten Order-Häufungen (Coinbase und Bitstamp, volle Orderbücher) und schätzt drei Liquidationszonen: Wächst das Open Interest von OKX in einer Stunde, entstehen dort angenommene Long- und Short-Positionen mit 10- bis 100-fachem Hebel. Die Hebelverteilung ist eine Annahme.
 
+## Wirtschaftskalender
+
+`data/calendar.json` enthält die Termine 2027 (Fed, CPI, Arbeitsmarkt, PCE/BIP, EZB, Eurozonen-Inflation). Fed-Termine gelten bis zur jeweils vorherigen Sitzung als vorläufig. Für 2028 muss die Datei Ende 2027 ergänzt werden.
+
 ## Anpassen
 
 Die Schwellen für die Einordnungstexte stehen oben in `app.js` unter `LIMITS`.
