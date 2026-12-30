@@ -193,7 +193,7 @@ const PANELS = [
 ];
 function niceTicks(lo, hi, n = 4) {
   const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const step = [1, 2, 5, 10].map(m => m * p).find(s => s >= raw);
   const t = []; for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i++) t.push(i * step || 0);
   return t;
 }
