@@ -121,7 +121,7 @@ function calendar() {
   const li = e => el('li', {},
     el('span', { className: 'when' }, el('b', { textContent: d(e).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' }) }), d(e).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })),
     el('span', { className: 'what', textContent: `${e.land}: ${e.name}` }),
-    el('span', { className: 'sub', textContent: `${until(e.t - now)}. ` + (e.forecast || e.previous ? `Erwartet ${e.forecast || '–'}, zuvor ${e.previous || '–'}.` : `${e.info}.`) + (e.moved ? ' Termin wurde verschoben.' : '') }));
+    el('span', { className: 'sub', textContent: `${until(e.t - now).replace(/^./, c => c.toUpperCase())}. ` + (e.forecast || e.previous ? `Erwartet ${e.forecast || '–'}, zuvor ${e.previous || '–'}.` : `${e.info}.`) + (e.moved ? ' Termin wurde verschoben.' : '') }));
   $('#cal').replaceChildren(...(ev.length ? ev.slice(0, 5).map(li) : [el('li', { textContent: 'Keine Termine mehr hinterlegt.' })]));
   $('#calAll').replaceChildren(...ev.slice(5).map(li)); $('#calMore').hidden = ev.length <= 5;
   const n = ev.find(e => e.t - now < DAY);
@@ -287,6 +287,7 @@ function gauge() {
 let sel4 = null;
 function funding4() {
   const root = $('#f4'), W = root.clientWidth, R = 54, n = 42, m = new Map();
+  if (!W) return; // Tab gerade nicht sichtbar
   for (const rows of Object.values(data.funding4h || {})) for (const [b, v] of rows) m.set(b, [...(m.get(b) || []), v]);
   const cur = Math.floor(Date.now() / H4) * H4, rates = Object.values(S.now).map(x => x.rate);
   if (rates.length) m.set(cur, rates);
@@ -339,6 +340,7 @@ function niceTicks(lo, hi, n = 4) {
 }
 function charts() {
   const root = $('#charts'), W = root.clientWidth, R = 54, n = S.days.length, slot = (W - R) / n;
+  if (!W) return;
   const x = i => slot * (i + .5);
   root.replaceChildren(...PANELS.map((p, pi) => {
     const m = S[p.key], pts = S.days.map((d, i) => [i, m.get(d)]).filter(q => q[1] !== undefined);
@@ -454,6 +456,29 @@ document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
   try { localStorage.range = range; } catch {}
   render();
 });
+// ---------- Tabs ----------
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(id, focus) {
+  const t = tabs.find(x => x.id === `t-${id}`) || tabs[0];
+  for (const x of tabs) {
+    const on = x === t;
+    x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1;
+    document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+  }
+  if (focus) t.focus();
+  try { localStorage.tab = t.id.slice(2); } catch {}
+  scrollTo(0, 0);
+  if (data) { funding4(); charts(); } // brauchen die sichtbare Breite
+}
+tabs.forEach((t, i) => {
+  t.onclick = () => openTab(t.id.slice(2));
+  t.onkeydown = e => {
+    const k = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (k !== undefined) { e.preventDefault(); openTab(tabs[(k + tabs.length) % tabs.length].id.slice(2), true); }
+  };
+});
+try { if (localStorage.tab) openTab(localStorage.tab); } catch {}
+
 let width = 0;
 new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== width) { width = w; if (data) { funding4(); charts(); } } }).observe($('#charts'));
 

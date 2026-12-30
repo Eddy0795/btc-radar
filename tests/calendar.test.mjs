@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { KINDS, upcoming, slimFF } from '../calendar.js';
 const cal = JSON.parse(readFileSync(new URL('../data/calendar.json', import.meta.url)));
-test('Kalenderdatei: bekannte Arten, sortiert, 52 Termine', () => {
-  assert.equal(cal.events.length, 52);
+test('Kalenderdatei: bekannte Arten, sortiert, 64 Termine', () => {
+  assert.equal(cal.events.length, 64);
   assert.ok(cal.events.every((e, i) => KINDS[e.k] && Date.parse(e.t) && (!i || e.t >= cal.events[i - 1].t)));
 });
 test('Sommerzeit: US-Termine passen in UTC', () => {

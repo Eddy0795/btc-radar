@@ -24,8 +24,7 @@
     <span id="priceChg"></span>
   </section>
 
-  <dl id="market"></dl>
-
+  <div role="tabpanel" id="p-ampel" aria-labelledby="t-ampel" tabindex="-1">
   <section aria-labelledby="ampH">
     <h2 id="ampH">Handelsampel</h2>
     <p id="ampSum"></p>
@@ -34,22 +33,22 @@
     <div id="umfeld"></div>
     <p class="note" id="ampNote"></p>
   </section>
+  </div>
 
+  <div role="tabpanel" id="p-marken" aria-labelledby="t-marken" tabindex="-1" hidden>
   <section aria-labelledby="lvH">
     <h2 id="lvH">Wichtige Kursmarken</h2>
     <p class="note" id="lvNote"></p>
     <ol id="levels"></ol>
     <p class="note" id="lvInfo"></p>
   </section>
+  </div>
 
-  <section aria-labelledby="calH">
-    <h2 id="calH">Wirtschaftskalender</h2>
-    <p class="note">Nur Termine, die den Markt stark bewegen. Uhrzeiten in deiner Ortszeit.</p>
-    <ol id="cal" class="cal"></ol>
-    <details id="calMore"><summary>Weitere Termine</summary><ol id="calAll" class="cal"></ol></details>
-  </section>
+  <div role="tabpanel" id="p-markt" aria-labelledby="t-markt" tabindex="-1" hidden>
+  <h2 class="sr">Markt</h2>
 
-  <h2 class="hist">Marktdaten</h2>
+  <dl id="market"></dl>
+
   <dl id="readings"></dl>
 
   <section aria-labelledby="fngH">
@@ -64,6 +63,23 @@
     <div id="f4"></div>
   </section>
 
+  <section>
+    <h2>Funding je Börse</h2>
+    <p class="note">Auf 8 Stunden umgerechnet, damit die Börsen vergleichbar sind. Mit * kommt der Wert über Hyperliquid.</p>
+    <table id="exchanges"><thead><tr><th scope="col">Börse</th><th scope="col">8 h</th><th scope="col">aufs Jahr</th><th scope="col">Stand</th></tr></thead><tbody></tbody></table>
+  </section>
+  </div>
+
+  <div role="tabpanel" id="p-termine" aria-labelledby="t-termine" tabindex="-1" hidden>
+  <section aria-labelledby="calH">
+    <h2 id="calH">Wirtschaftskalender</h2>
+    <p class="note">Nur Termine, die den Markt stark bewegen. Uhrzeiten in deiner Ortszeit.</p>
+    <ol id="cal" class="cal"></ol>
+    <details id="calMore"><summary>Weitere Termine</summary><ol id="calAll" class="cal"></ol></details>
+  </section>
+  </div>
+
+  <div role="tabpanel" id="p-verlauf" aria-labelledby="t-verlauf" tabindex="-1" hidden>
   <h2 class="hist">Verlauf</h2>
   <div class="bar">
     <div class="seg" role="group" aria-label="Zeitraum">
@@ -76,22 +92,24 @@
 
   <div id="charts"></div>
 
-  <section>
-    <h2>Funding je Börse</h2>
-    <p class="note">Auf 8 Stunden umgerechnet, damit die Börsen vergleichbar sind. Mit * kommt der Wert über Hyperliquid.</p>
-    <table id="exchanges"><thead><tr><th scope="col">Börse</th><th scope="col">8 h</th><th scope="col">aufs Jahr</th><th scope="col">Stand</th></tr></thead><tbody></tbody></table>
-  </section>
-
   <details>
     <summary>Alle Tageswerte als Tabelle</summary>
     <button type="button" id="csv">Als CSV laden</button>
     <div class="scroll"><table id="table"><thead><tr><th scope="col">Tag</th><th scope="col">BTC $</th><th scope="col">Funding 8 h</th><th scope="col">ETF Mio. $</th><th scope="col">F&amp;G</th></tr></thead><tbody></tbody></table></div>
   </details>
+  </div>
 </main>
 <footer>
   <p id="sources"></p>
   <p>Die Einordnungen folgen festen Schwellen und sind keine Anlageberatung.</p>
 </footer>
+<nav role="tablist" aria-label="Bereiche">
+  <button type="button" role="tab" id="t-ampel" aria-controls="p-ampel" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="20" rx="4"/><circle cx="12" cy="7" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="17" r="1.6"/></svg>Ampel</button>
+  <button type="button" role="tab" id="t-marken" aria-controls="p-marken" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 10h9M4 15h13M4 20h6"/></svg>Marken</button>
+  <button type="button" role="tab" id="t-markt" aria-controls="p-markt" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5"/></svg>Markt</button>
+  <button type="button" role="tab" id="t-termine" aria-controls="p-termine" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 2v5M16 2v5"/></svg>Termine</button>
+  <button type="button" role="tab" id="t-verlauf" aria-controls="p-verlauf" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9"/></svg>Verlauf</button>
+</nav>
 <script type="module" src="app.js"></script>
 </body>
 </html>
