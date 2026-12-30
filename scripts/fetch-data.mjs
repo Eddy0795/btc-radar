@@ -13,7 +13,7 @@ const out = {
   updated: new Date(now).toISOString(),
   price: old.price || [], fng: old.fng || [],
   funding: { ...old.funding }, fundingNow: { ...old.fundingNow }, funding4h: { ...old.funding4h },
-  etf: old.etf || { provider: null, days: [] }, status: { ...old.status },
+  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null,
 };
 
 async function get(url, opt = {}) {
@@ -47,6 +47,21 @@ await source('price', async () => {
   if (j.error?.length) throw new Error(j.error[0]);
   const rows = Object.entries(j.result).find(([k]) => k !== 'last')[1];
   out.price = merge(out.price, rows.map(r => [day(r[0] * 1000), num(r[4])]));
+});
+
+// Spot-Volumen (24 h) und Umlaufmenge; die Marktkapitalisierung rechnet die App
+// als Umlaufmenge x Kurs, damit sie zum angezeigten Kurs passt.
+await source('market', async () => {
+  let m;
+  try {
+    const d = (await get('https://api.alternative.me/v2/ticker/bitcoin/')).data['1'];
+    m = { volume: num(d.quotes.USD.volume_24h), supply: num(d.circulating_supply), src: 'Alternative.me' };
+  } catch {
+    const d = (await get('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true')).bitcoin;
+    m = { volume: num(d.usd_24h_vol), supply: d.usd_market_cap / d.usd, src: 'CoinGecko' };
+  }
+  if (!(m.volume > 0 && m.supply > 0)) throw new Error('unplausible Marktdaten');
+  out.market = { ...m, at: now };
 });
 
 await source('fng', async () => {

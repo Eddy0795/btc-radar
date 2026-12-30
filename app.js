@@ -16,6 +16,7 @@ const sign = { signDisplay: 'exceptZero' };
 const usd = v => nf(0).format(v) + ' $';
 const pct = (v, d = 4) => nf(d, sign).format(v * 100) + ' %';
 const mio = v => Math.abs(v) >= 1e9 ? nf(2, sign).format(v / 1e9) + ' Mrd. $' : nf(0, sign).format(v / 1e6) + ' Mio. $';
+const big = v => v >= 1e12 ? nf(2).format(v / 1e12) + ' Bio. $' : nf(1).format(v / 1e9) + ' Mrd. $';
 const dkey = ms => new Date(ms).toISOString().slice(0, 10);
 const dfmt = (k, o = { day: 'numeric', month: 'short' }) => new Date(k + 'T12:00:00Z').toLocaleDateString('de-DE', { ...o, timeZone: 'UTC' });
 const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
@@ -27,7 +28,7 @@ const svg = (tag, attrs = {}, text) => {
   return e;
 };
 
-let data, live = { funding: {}, price: null, fng: null }, range = 90, cursor = null, S = {};
+let data, live = { funding: {}, price: null, fng: null, market: null }, range = 90, cursor = null, S = {};
 try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
 
 // ---------- Live-Werte direkt aus dem Browser ----------
@@ -58,6 +59,16 @@ async function refreshLive() {
   })(), (async () => {
     const f = (await j('https://api.alternative.me/fng/?limit=1')).data[0];
     live.fng = [dkey(f.timestamp * 1000), Number(f.value)];
+  })(), (async () => {
+    let m;
+    try {
+      const d = (await j('https://api.alternative.me/v2/ticker/bitcoin/')).data['1'];
+      m = { volume: Number(d.quotes.USD.volume_24h), supply: Number(d.circulating_supply), src: 'Alternative.me' };
+    } catch {
+      const d = (await j('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true')).bitcoin;
+      m = { volume: d.usd_24h_vol, supply: d.usd_market_cap / d.usd, src: 'CoinGecko' };
+    }
+    if (m.volume > 0 && m.supply > 0) live.market = { ...m, at: Date.now() };
   })());
   await Promise.allSettled(jobs);
   // Klappt der direkte Abruf nicht, kommen Binance und Bybit ueber Hyperliquid.
@@ -282,11 +293,16 @@ function header() {
   const p = [...S.price].sort(), cur = p.at(-1), prev = p.at(-2);
   $('#price').textContent = cur ? usd(cur[1]) : '–';
   $('#priceChg').textContent = cur && prev ? `${pct(cur[1] / prev[1] - 1, 2)} seit Tagesbeginn (UTC)` : '';
+  const mk = [live.market, data.market].find(m => m && Date.now() - m.at < DAY), cap = mk && cur ? mk.supply * cur[1] : null;
+  const tile = (t, v, n) => el('div', {}, el('dt', { textContent: t }), el('dd', { textContent: v }), el('dd', { textContent: n }));
+  $('#market').replaceChildren(
+    tile('Handelsvolumen 24 h', mk ? big(mk.volume) : '–', cap ? `${nf(1).format(mk.volume / cap * 100)} % der Marktkap.` : 'keine aktuellen Daten'),
+    tile('Marktkapitalisierung', cap ? big(cap) : '–', cap ? `${nf(2).format(mk.supply / 1e6)} Mio. BTC im Umlauf` : 'keine aktuellen Daten'));
   const at = Date.parse(data.updated), st = $('#stand'), old = !at || Date.now() - at > 12 * H;
   st.classList.toggle('warn', old);
   st.textContent = !at ? 'Noch keine Daten abgerufen' : `${old ? 'Veraltet, Stand' : 'Stand'} ${new Date(at).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
   const link = (t, u) => el('a', { textContent: t, href: u, rel: 'noopener' });
-  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
+  $('#sources').replaceChildren('Fear & Greed Index: ', link('Alternative.me', 'https://alternative.me/crypto/fear-and-greed-index/'), '. Kurs: Kraken. Funding: öffentliche Schnittstellen der Börsen.', mk ? ` Spot-Volumen und Umlaufmenge: ${mk.src}.` : '', data.etf.provider ? ` ETF-Flows: ${data.etf.provider}.` : '');
 }
 function render() {
   if (!data) return;

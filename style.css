@@ -65,3 +65,8 @@ summary{cursor:pointer;font-weight:600;padding:10px 0}
 footer{margin-top:28px;display:grid;gap:6px}
 a{color:inherit}
 .mark{fill:var(--soft)}
+dl#market{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;padding-bottom:14px;border:0}
+dl#market>div{display:block;padding:0;border:0}
+#market dt{font-weight:400;font-size:14px;color:var(--mut)}
+#market dd{font-size:21px;font-weight:600}
+#market dd+dd{font-size:14px;font-weight:400;color:var(--mut)}

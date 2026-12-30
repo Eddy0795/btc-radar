@@ -8,7 +8,7 @@ Web-App mit den wichtigsten Stimmungsdaten für Bitcoin auf einer gemeinsamen Ze
 2. **ETF-Schlüssel hinterlegen:** Settings → Secrets and variables → Actions → New repository secret
    - `SOSOVALUE_API_KEY` (Antrag über https://sosovalue.com/developer/dashboard) **oder**
    - `COINGLASS_API_KEY` (kostenpflichtig, hat Vorrang, wenn beide gesetzt sind)
-3. **Actions → „Daten aktualisieren“ → Run workflow.** Danach läuft er alle 4 Stunden von selbst.
+3. **Actions → „Daten aktualisieren“ → Run workflow.** Danach läuft er alle 2 Stunden von selbst (GitHub lässt geplante Läufe bei hoher Last manchmal aus).
 
 Ohne ETF-Schlüssel funktioniert alles andere trotzdem. Schlüssel nie in den Code schreiben.
 
@@ -19,6 +19,7 @@ Ohne ETF-Schlüssel funktioniert alles andere trotzdem. Schlüssel nie in den Co
 | Kurs | Kraken | nein |
 | Funding, Verlauf und aktuell | OKX, Bitget, Deribit, Hyperliquid | nein |
 | Funding, aktuell | Binance, Bybit: im Browser direkt, sonst über Hyperliquid (`predictedFundings`), da beide US-Server und damit GitHub Actions sperren | nein |
+| Spot-Volumen 24 h, Umlaufmenge | Alternative.me, ersatzweise CoinGecko | nein |
 | Fear & Greed | Alternative.me (Quellenangabe Pflicht) | nein |
 | ETF-Flows | SoSoValue oder CoinGlass | ja |
 
