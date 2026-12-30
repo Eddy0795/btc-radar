@@ -3,6 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { H, day, num, dailyFunding, fourHourly, venueRates, withIntervals, merge, parseCoinglass, parseSoso } from './lib.mjs';
 import { FRAMES, latest, fromKraken, derivs, DERIV_URLS } from '../signals.js';
+import { loadLevels } from '../levels.js';
 
 const FILE = new URL('../data/market.json', import.meta.url);
 const now = Date.now(), DAYS = 90;
@@ -14,7 +15,7 @@ const out = {
   updated: new Date(now).toISOString(),
   price: old.price || [], fng: old.fng || [],
   funding: { ...old.funding }, fundingNow: { ...old.fundingNow }, funding4h: { ...old.funding4h },
-  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null, signals: { ...old.signals }, der: old.der || null,
+  etf: old.etf || { provider: null, days: [] }, status: { ...old.status }, market: old.market || null, signals: { ...old.signals }, der: old.der || null, levels: old.levels || null,
 };
 
 async function get(url, opt = {}) {
@@ -60,6 +61,14 @@ await source('ampel', async () => {
 });
 
 await source('derivate', async () => { out.der = { ...derivs(...await Promise.all(DERIV_URLS.map(u => get(u)))), at: now }; });
+
+await source('kursmarken', async () => {
+  const l = await loadLevels(u => get(u, { headers: { 'user-agent': 'btc-radar' } }), console.log);
+  if (!l.list.length) throw new Error('keine Marken');
+  for (const x of [...l.list].sort((a, b) => b.price - a.price)) console.log(`        ${x.type} ${x.side} ${x.price.toFixed(0)} ${(x.usd / 1e6).toFixed(1)} Mio`);
+  console.log(`        Kurs ${l.price}`);
+  out.levels = l;
+});
 
 // Spot-Volumen (24 h) und Umlaufmenge; die Marktkapitalisierung rechnet die App
 // als Umlaufmenge x Kurs, damit sie zum angezeigten Kurs passt.
