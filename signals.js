@@ -7,7 +7,8 @@ export const FRAMES = [
   { id: '1d', min: 1440, name: '1 Tag', use: 'Wochen bis Monate' },
 ];
 export const RULES = {
-  need: 5,            // so viele der 9 Signale muessen netto in eine Richtung zeigen
+  core: 5,            // die ersten 5 Signale bestimmen die Farbe, der Rest ist Zusatzinfo
+  need: 3,            // so viele davon muessen netto in eine Richtung zeigen
   adx: 20,            // darunter gilt der Markt als trendlos
   rsiUp: 55, rsiDown: 45, rsiHot: 75, rsiCold: 25,
   breakout: 20,       // Kerzen fuer Hoch/Tief
@@ -35,8 +36,7 @@ function wilder(a, n) {
 const sgn = (x, up = 0, down = 0) => (x > up ? 1 : x < down ? -1 : 0);
 
 // rows: abgeschlossene Kerzen [Startzeit ms, open, high, low, close, volumen], alt -> neu
-// use/need nur fuer den Vergleich mit den frueheren fuenf Signalen
-export function series(rows, { use = VOTES.length, need = RULES.need } = {}) {
+export function series(rows) {
   const c = rows.map(r => r[4]), e20 = ema(c, 20), e50 = ema(c, 50), e12 = ema(c, 12), e26 = ema(c, 26);
   const macd = e12.map((x, i) => x - e26[i]), sig = ema(macd, 9);
   const d = c.map((x, i) => (i ? x - c[i - 1] : 0));
@@ -56,11 +56,10 @@ export function series(rows, { use = VOTES.length, need = RULES.need } = {}) {
     const votes = [sgn(c[i] - e50[i]), sgn(e20[i] - e50[i]), sgn(macd[i] - sig[i]), sgn(rsi, RULES.rsiUp, RULES.rsiDown), sgn(c[i], hi, lo)];
     const w = c.slice(Math.max(0, i - 19), i + 1), mid = w.reduce((a, b) => a + b, 0) / w.length, sd = Math.sqrt(w.reduce((a, b) => a + (b - mid) ** 2, 0) / w.length);
     votes.push(sgn(c[i] - e200[i]), adx[i] >= RULES.adx ? sgn(diU[i] - diD[i]) : 0, sgn(obv[i] - obvE[i]), sgn(c[i], mid + 2 * sd, mid - 2 * sd));
-    votes.length = use;
-    const sum = votes.reduce((a, b) => a + b, 0);
+    const sum = votes.slice(0, RULES.core).reduce((a, b) => a + b, 0);
     // Ein Signal bleibt, bis die Mehrheit weg ist (Summe 0 oder dagegen). Sonst
     // wechselt es bei jeder kleinen Bewegung und die Kosten fressen es auf.
-    if (sum >= need) state = 1; else if (sum <= -need) state = -1; else if (sum * state <= 0) state = 0;
+    if (sum >= RULES.need) state = 1; else if (sum <= -RULES.need) state = -1; else if (sum * state <= 0) state = 0;
     return { votes, sum, light: state, rsi, adx: adx[i], atr: atr[i], close: c[i] };
   });
 }
@@ -96,8 +95,8 @@ export function context({ funding, etf5, fng, der, chg24 }) {
 // Das Umfeld gibt nie selbst ein Signal, es kann eines nur auf Gelb bremsen.
 export const braked = (light, ctx) => light !== 0 && ctx.reduce((s, c) => s + c.dir, 0) * light <= -RULES.brake;
 
-export function backtest(rows, cost = 0.0006, opt = {}, warmup = 250) {
-  const s = series(rows, opt); let pos = 0, eq = 1, peak = 1, dd = 0, trades = 0, wins = 0, open = 1, active = 0, long = 1, short = 1, top = 0, hdd = 0;
+export function backtest(rows, cost = 0.0006, warmup = 250) {
+  const s = series(rows); let pos = 0, eq = 1, peak = 1, dd = 0, trades = 0, wins = 0, open = 1, active = 0, long = 1, short = 1, top = 0, hdd = 0;
   const close = () => { if (pos) { trades++; if (eq > open) wins++; } };
   for (let i = warmup; i < rows.length - 1; i++) {
     const p = s[i].light;

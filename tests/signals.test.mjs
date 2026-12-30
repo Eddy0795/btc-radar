@@ -10,8 +10,11 @@ test('Signal haelt, bis die Mehrheit weg ist', () => {
   const s = series(mk(i => 100 + 12 * Math.sin(i / 11) + 3 * Math.sin(i / 2)));
   for (let i = 1; i < s.length; i++) {
     if (s[i].light) assert.ok(s[i].sum * s[i].light > 0);
-    if (Math.abs(s[i].sum) >= 5) assert.equal(s[i].light, Math.sign(s[i].sum));
+    if (Math.abs(s[i].sum) >= 3) assert.equal(s[i].light, Math.sign(s[i].sum));
   }
+});
+test('nur die ersten fuenf Signale zaehlen', () => {
+  for (const x of series(up)) { assert.equal(x.votes.length, 9); assert.equal(x.sum, x.votes.slice(0, 5).reduce((a, b) => a + b, 0)); }
 });
 test('flacher Kurs gibt kein Signal', () => assert.equal(latest(mk(() => 100), 60).light, 0));
 test('kein Blick in die Zukunft', () => {

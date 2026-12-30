@@ -126,9 +126,9 @@ function ampel() {
     let sub = 'Wird geladen …';
     if (s) {
       const higher = st.slice(i + 1).find(x => x.s && x.s.light === -light && light);
-      const n = s.votes.filter(v => v === Math.sign(s.sum)).length;
+      const n = s.votes.slice(0, RULES.core).filter(v => v === Math.sign(s.sum)).length;
       sub = b ? `Technik sagt ${DIR[s.light]}, das Umfeld spricht dagegen`
-        : light ? `${n} von ${s.votes.length} Signalen für ${DIR[light]}` + (higher ? `, aber gegen den Trend auf ${higher.f.name}` : '')
+        : light ? `${n} von ${RULES.core} Signalen für ${DIR[light]}` + (higher ? `, aber gegen den Trend auf ${higher.f.name}` : '')
         : s.sum ? `Leichte Tendenz ${DIR[Math.sign(s.sum)]}, zu wenig für ein Signal` : 'Signale heben sich auf';
       if (light === 1 && s.rsi > RULES.rsiHot) sub += '. Überkauft, der Einstieg wäre spät';
       if (light === -1 && s.rsi < RULES.rsiCold) sub += '. Überverkauft, der Einstieg wäre spät';
@@ -142,7 +142,9 @@ function ampel() {
       const extra = [li('Übliche Schwankung je Kerze (ATR)', usd(s.atr))];
       if (light) extra.push(li(`Stop-Orientierung (${RULES.stopAtr} × ATR)`, usd(s.close - light * RULES.stopAtr * s.atr)));
       extra.push(li('Nächste Prüfung', time(s.at + f.min * 60e3) + ' Uhr'));
-      row.append(el('ul', {}, ...VOTES.map((v, k) => li(v + (k === 3 ? ` (${nf(0).format(s.rsi)})` : k === 6 ? ` ${nf(0).format(s.adx)}` : ''), DIR[s.votes[k]])), ...extra), backInfo(f));
+      const vote = (v, k) => li(v + (k === 3 ? ` (${nf(0).format(s.rsi)})` : k === 6 ? ` ${nf(0).format(s.adx)}` : ''), DIR[s.votes[k]]), all = VOTES.map(vote);
+      row.append(el('ul', {}, ...all.slice(0, RULES.core)), el('p', { className: 'xh', textContent: 'Zusatzinfo, zählt nicht für die Farbe' }), el('ul', {}, ...all.slice(RULES.core)),
+        el('p', { className: 'xh', textContent: 'Für die Planung' }), el('ul', {}, ...extra), backInfo(f));
     }
     return row;
   }));
