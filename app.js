@@ -109,11 +109,17 @@ async function refreshSignals() {
 const signal = f => [live.signals[f.id], data.signals?.[f.id]].filter(Boolean).sort((a, b) => b.at - a.at)[0];
 
 // ---------- Kursmarken ----------
-let lvTry = 0;
+let lvTry = 0, lvErr = '';
 async function refreshLevels() {
   if (Date.now() - lvTry < 14 * 60e3) return; // das Coinbase-Orderbuch ist gross
   lvTry = Date.now();
-  try { live.levels = await loadLevels(j); levels(); } catch {}
+  try {
+    const fails = [], l = await loadLevels(j, m => { if (!m.includes('Stufen')) fails.push(m.trim()); });
+    // Mit nur einem Orderbuch ist der gespeicherte Stand aussagekraeftiger
+    if (fails.length) throw new Error(fails.join(', '));
+    live.levels = l; lvErr = '';
+  } catch (e) { lvErr = e.message; }
+  levels();
 }
 function levels() {
   const L = [live.levels, data.levels].filter(Boolean).sort((a, b) => b.at - a.at)[0], cur = [...S.price].sort().at(-1)?.[1];
@@ -133,7 +139,7 @@ function levels() {
   const s = [...ok].sort((a, b) => b.price - a.price), up = s.filter(l => l.price > cur), dn = s.filter(l => l.price <= cur);
   $('#levels').replaceChildren(...up.map(li), el('li', { className: 'now' }, el('b', { textContent: usd(cur) }), el('span', { textContent: 'Kurs jetzt' }), el('span', { className: 'd' })), ...dn.map(li));
   $('#lvNote').textContent = `Größte Orders und Liquidationszonen bis ${nf(0).format(LV.range * 100)} % vom Kurs. Stand ${new Date(L.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.`;
-  $('#lvInfo').textContent = `Orders: Spot-Orderbücher von ${L.books.join(' und ')}. Sie können jederzeit gelöscht werden. Liquidationen: Schätzung aus dem Open Interest von OKX der letzten 30 Tage und angenommenen Hebeln von 10- bis 100-fach. Echte Liquidationspreise veröffentlicht keine Börse.`;
+  $('#lvInfo').textContent = `Orders: Spot-Orderbücher von ${L.books.join(' und ')}. Sie können jederzeit gelöscht werden. Liquidationen: Schätzung aus dem Open Interest von OKX der letzten 30 Tage und angenommenen Hebeln von 10- bis 100-fach. Echte Liquidationspreise veröffentlicht keine Börse.${lvErr ? ` Live-Abruf nicht möglich (${lvErr}), gezeigt wird der gespeicherte Stand.` : ''}`;
 }
 
 // ---------- Handelsampel ----------
@@ -431,7 +437,9 @@ async function load() {
   try { data = await j('data/market.json'); }
   catch { if (!data) { $('#stand').textContent = 'Daten konnten nicht geladen werden'; $('#stand').classList.add('warn'); return; } }
   back ??= await j('data/backtest.json').catch(() => null);
-  render(); refreshSignals(); refreshLevels(); await refreshLive();
+  render();
+  // nacheinander, damit Kraken und OKX nicht wegen zu vieler Abrufe ablehnen
+  refreshSignals().then(() => new Promise(z => setTimeout(z, 1500))).then(refreshLevels); await refreshLive();
 }
 load();
 setInterval(() => { if (!document.hidden) load(); }, 5 * 60e3);
