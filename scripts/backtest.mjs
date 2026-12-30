@@ -21,7 +21,7 @@ for (const f of FRAMES) {
   const rows = [...m.values()].sort((a, b) => a[0] - b[0]).filter(r => r[4] > 0 && r[0] / 1000 + step <= now);
   const gaps = rows.filter((r, i) => i && r[0] - rows[i - 1][0] !== step * 1000).length;
   const full = backtest(rows), half = Math.floor(rows.length / 2);
-  out.frames[f.id] = { ...full, candles: rows.length, gaps, h1: backtest(rows.slice(0, half)).ret, h2: backtest(rows.slice(half)).ret, gross: backtest(rows, 0).ret };
+  out.frames[f.id] = { ...full, candles: rows.length, gaps, h1: backtest(rows.slice(0, half)).ret, h2: backtest(rows.slice(half)).ret, hold2: backtest(rows.slice(half)).hold, gross: backtest(rows, 0).ret };
   console.log(f.id, JSON.stringify(out.frames[f.id]));
 }
 await writeFile(FILE, JSON.stringify(out));
