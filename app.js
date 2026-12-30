@@ -1,3 +1,5 @@
+import { FRAMES, RULES, VOTES, latest, fromKraken, context, braked } from './signals.js';
+
 // Schwellen fuer die Texte oben. Hier anpassen, wenn du anders einordnen willst.
 const LIMITS = {
   fundingHot: 0.0003,   // 0,03 % je 8 h: Longs zahlen auffaellig viel
@@ -28,7 +30,7 @@ const svg = (tag, attrs = {}, text) => {
   return e;
 };
 
-let data, live = { funding: {}, price: null, fng: null, market: null }, range = 90, cursor = null, S = {};
+let back = null, data, live = { funding: {}, price: null, fng: null, market: null, signals: {} }, range = 90, cursor = null, S = {};
 try { range = [30, 90, 180].includes(+localStorage.range) ? +localStorage.range : 90; } catch {}
 
 // ---------- Live-Werte direkt aus dem Browser ----------
@@ -81,6 +83,78 @@ async function refreshLive() {
     }
   } catch {}
   render();
+}
+
+// Kerzen fuer die Ampel: nur neu laden, wenn eine Kerze abgeschlossen ist.
+let ampBusy = false;
+async function refreshSignals() {
+  if (ampBusy) return;
+  ampBusy = true;
+  try {
+    for (const f of FRAMES) {
+      const have = signal(f);
+      if (have && Date.now() < have.at + f.min * 60e3 + 5e3) continue;
+      try {
+        const r = await j(`https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=${f.min}`);
+        if (r.error?.length) throw new Error(r.error[0]);
+        live.signals[f.id] = latest(fromKraken(Object.entries(r.result).find(([k]) => k !== 'last')[1], f.min, Date.now()), f.min);
+        ampel();
+      } catch {}
+      await new Promise(z => setTimeout(z, 1200));
+    }
+  } finally { ampBusy = false; }
+}
+const signal = f => [live.signals[f.id], data.signals?.[f.id]].filter(Boolean).sort((a, b) => b.at - a.at)[0];
+
+// ---------- Handelsampel ----------
+const DIR = { 1: 'Long', 0: 'neutral', '-1': 'Short' };
+function ampel() {
+  const rates = Object.values(S.now).map(x => x.rate), e = [...S.etf].sort().slice(-5), g = [...S.fng].sort().at(-1);
+  const ctx = context({ funding: rates.length ? mean(rates) : null, etf5: e.length === 5 ? e.reduce((s, x) => s + x[1], 0) : null, fng: g?.[1] });
+  const st = FRAMES.map(f => {
+    const s = signal(f);
+    if (!s || Date.now() > s.at + 2 * f.min * 60e3) return { f, s: null };
+    const b = braked(s.light, ctx);
+    return { f, s, b, light: b ? 0 : s.light };
+  });
+  const openIds = [...document.querySelectorAll('#ampel details[open]')].map(d => d.dataset.id);
+  $('#ampel').replaceChildren(...st.map(({ f, s, b, light }, i) => {
+    const lamp = el('span', { className: 'lamp', ariaHidden: 'true' }, ...[[-1, 'z0'], [0, 'z2'], [1, 'z4']].map(([v, c]) => el('i', { className: s && v === light ? `on ${c}` : '' })));
+    const row = el('details', { open: openIds.includes(f.id) }); row.dataset.id = f.id;
+    let sub = 'Wird geladen …';
+    if (s) {
+      const higher = st.slice(i + 1).find(x => x.s && x.s.light === -light && light);
+      const n = s.votes.filter(v => v === Math.sign(s.sum)).length;
+      sub = b ? `Technik sagt ${DIR[s.light]}, das Umfeld spricht dagegen`
+        : light ? `${n} von 5 Signalen für ${DIR[light]}` + (higher ? `, aber gegen den Trend auf ${higher.f.name}` : '')
+        : s.sum ? `Leichte Tendenz ${DIR[Math.sign(s.sum)]}, zu wenig für ein Signal` : 'Signale heben sich auf';
+      if (light === 1 && s.rsi > RULES.rsiHot) sub += '. Überkauft, der Einstieg wäre spät';
+      if (light === -1 && s.rsi < RULES.rsiCold) sub += '. Überverkauft, der Einstieg wäre spät';
+    }
+    row.append(el('summary', {}, lamp, el('b', { className: 'tf', textContent: f.name }), el('span', { className: 'sig', textContent: !s ? '–' : { 1: 'LONG', 0: 'ABWARTEN', '-1': 'SHORT' }[light] }), el('span', { className: 'sub', textContent: sub })));
+    if (s) {
+      const li = (a, c) => el('li', {}, el('span', { textContent: a }), el('span', { textContent: c }));
+      const time = t => new Date(t).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      const extra = [li('Übliche Schwankung je Kerze (ATR)', usd(s.atr))];
+      if (light) extra.push(li(`Stop-Orientierung (${RULES.stopAtr} × ATR)`, usd(s.close - light * RULES.stopAtr * s.atr)));
+      extra.push(li('Nächste Prüfung', time(s.at + f.min * 60e3) + ' Uhr'));
+      row.append(el('ul', {}, ...VOTES.map((v, k) => li(v + (k === 3 ? ` (${nf(0).format(s.rsi)})` : ''), DIR[s.votes[k]])), ...extra), backInfo(f));
+    }
+    return row;
+  }));
+  const ok = st.filter(x => x.s), L = ok.filter(x => x.light > 0).length, K = ok.filter(x => x.light < 0).length;
+  $('#ampSum').textContent = !ok.length ? 'Signale werden geladen …'
+    : L > K && L >= 3 ? `Überwiegend Long: ${L} von ${ok.length} Zeitebenen.` : K > L && K >= 3 ? `Überwiegend Short: ${K} von ${ok.length} Zeitebenen.`
+    : !L && !K ? 'Kein klares Signal auf allen Zeitebenen.' : `Uneinheitlich: ${L}-mal Long, ${K}-mal Short, ${ok.length - L - K}-mal Abwarten.`;
+  $('#umfeld').replaceChildren(el('h3', { textContent: 'Umfeld' }), el('ul', {}, ...ctx.map(c => el('li', {}, el('span', { textContent: c.name }), el('span', { textContent: c.dir ? `spricht für ${DIR[c.dir]}` : 'neutral' })))));
+  $('#ampNote').textContent = 'Tippe auf eine Zeitebene für Details und den Rückblick. Es zählen nur abgeschlossene Kerzen. Sprechen zwei Umfeld-Werte gegen ein Signal, springt es auf Gelb.';
+}
+function backInfo(f) {
+  const b = back?.frames?.[f.id];
+  if (!b) return '';
+  const p = v => nf(0, sign).format(v * 100) + ' %', y = Math.round((b.to - b.from) / (365.25 * DAY));
+  const verdict = b.ret < -.1 ? 'Nach Kosten klar verlustreich, taugt allein nicht zum Handeln.' : b.ret < .1 ? 'Nach Kosten etwa null.' : b.ret > b.hold ? 'Nach Kosten besser als einfaches Halten.' : 'Im Plus, aber schlechter als einfaches Halten.';
+  return el('p', { className: 'bt', textContent: `Rückblick ${y} ${y === 1 ? 'Jahr' : 'Jahre'}: ${p(b.ret)} nach Kosten, einfaches Halten ${p(b.hold)}. ${verdict} ${b.trades} Trades, davon ${nf(0).format(b.wins / b.trades * 100)} % im Plus, größter Rückgang ${p(b.maxdd)}. In der jüngeren Hälfte ${p(b.h2)}, Halten ${p(b.hold2)}.` });
 }
 
 // ---------- Aufbereitung ----------
@@ -306,7 +380,7 @@ function header() {
 }
 function render() {
   if (!data) return;
-  S = prepare(); header(); readings(); gauge(); funding4(); charts(); tables();
+  S = prepare(); header(); ampel(); readings(); gauge(); funding4(); charts(); tables();
   document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.days === range));
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
@@ -320,7 +394,8 @@ new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !
 async function load() {
   try { data = await j('data/market.json'); }
   catch { if (!data) { $('#stand').textContent = 'Daten konnten nicht geladen werden'; $('#stand').classList.add('warn'); return; } }
-  render(); await refreshLive();
+  back ??= await j('data/backtest.json').catch(() => null);
+  render(); refreshSignals(); await refreshLive();
 }
 load();
 setInterval(() => { if (!document.hidden) load(); }, 5 * 60e3);

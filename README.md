@@ -27,6 +27,12 @@ Alle Funding-Raten sind auf 8 Stunden umgerechnet. Das 4-Stunden-Diagramm behäl
 
 `data/market.json` ist bei einem öffentlichen Repo für alle lesbar. Prüfe vorher, ob dein ETF-Datentarif das erlaubt.
 
+## Handelsampel
+
+Vier Zeitebenen (15 min, 1 h, 4 h, 1 Tag). Je Ebene stimmen fünf Signale ab: Kurs zum 50er-Schnitt (EMA), 20er- zum 50er-Schnitt, MACD, RSI, Ausbruch aus 20 Kerzen. Ab drei Stimmen netto gibt es Long oder Short; das Signal bleibt, bis die Mehrheit weg ist. Funding, ETF-Flows (5 Tage) und Fear & Greed (jeweils Extreme) sind das Umfeld: Zwei Gegenstimmen setzen ein Signal auf Gelb.
+
+`scripts/backtest.mjs` prüft die fünf technischen Signale an Bitstamp-Kursen mit 0,06 % Kosten je Ein- und Ausstieg. Nicht enthalten: Umfeld-Bremse, Stop, Funding-Zahlungen, Hebel. Regeln stehen in `signals.js`.
+
 ## Anpassen
 
 Die Schwellen für die Einordnungstexte stehen oben in `app.js` unter `LIMITS`.

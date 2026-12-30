@@ -70,3 +70,22 @@ dl#market>div{display:block;padding:0;border:0}
 #market dt{font-weight:400;font-size:14px;color:var(--mut)}
 #market dd{font-size:21px;font-weight:600}
 #market dd+dd{font-size:14px;font-weight:400;color:var(--mut)}
+
+#ampSum{font-size:17px;margin:4px 0 8px}
+#ampel{border-top:1px solid var(--line)}
+#ampel details{margin:0;border-bottom:1px solid var(--line)}
+#ampel summary{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;align-items:center;padding:12px 0;list-style:none;font-weight:400}
+#ampel summary::-webkit-details-marker{display:none}
+.lamp{grid-row:1/3;display:grid;gap:3px;padding:5px;border-radius:12px;background:light-dark(#2a2a2a,#333)}
+.lamp i{width:12px;height:12px;border-radius:50%;background:#5a5a5a}
+.lamp i.on{background:var(--z)}
+#ampel b.tf{font-weight:600}
+#ampel .sig{font-weight:700;font-size:18px;text-align:right}
+#ampel .sub{grid-column:2/4;color:var(--mut);font-size:14px}
+#ampel ul,#umfeld ul{list-style:none;margin:0;padding:0}
+#ampel ul{padding:0 0 12px}
+#ampel li,#umfeld li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:15px}
+#ampel li span:last-child,#umfeld li span:last-child{color:var(--mut);text-align:right}
+#ampel .bt{background:var(--soft);border-radius:9px;padding:10px 12px;margin:0 0 14px;font-size:14px}
+#umfeld{margin:12px 0}
+#umfeld h3{font-size:15px;margin:0 0 2px}
